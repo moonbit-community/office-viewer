@@ -3,10 +3,11 @@ package "moonbit-community/office-viewer/internal/browser"
 
 import {
   "moonbit-community/rabbita/dom",
+  "moonbitlang/core/json",
 }
 
 // Values
-pub fn annotation_avatar(Json) -> @dom.Element
+pub fn annotation_avatar(@json.Json) -> @dom.Element
 
 pub fn apply_search(String, String) -> Unit
 
@@ -29,6 +30,8 @@ pub fn install_surface_interactions(String, String, String, String, (String) -> 
 pub fn prepare_font_runtime(String) -> Unit
 
 pub fn refresh_excel_freeze(String) -> Unit
+
+pub fn search_virtual_excel(String, String, Int32, scroll? : Bool) -> (Int32, Int32)?
 
 pub fn select_surface_annotation(String, String) -> Bool
 

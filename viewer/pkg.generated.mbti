@@ -4,11 +4,13 @@ package "moonbit-community/office-viewer/viewer"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/pagelayout/fonts",
 }
 
 // Values
-pub fn annotation_selection(Json, start_utf16? : Int32, end_utf16? : Int32, scope? : String) -> Result[Json, String]
+pub fn annotation_selection(@json.Json, start_utf16? : Int32, end_utf16? : Int32, scope? : String) -> Result[@json.Json, String]
 
 pub fn clear_selection_command(String) -> @cmd.Cmd
 
@@ -22,9 +24,13 @@ pub fn dispose_page_thumbnails_command(String) -> @cmd.Cmd
 
 pub fn document_kind(String) -> DocumentKind?
 
+pub fn extract_pptx_notes(Bytes) -> Array[SlideNotes]
+
+pub fn extract_word_outline(Bytes) -> Array[WordOutlineEntry]
+
 pub fn fit_width_command(String, DocumentKind?, (Int32) -> @cmd.Cmd, enabled? : Bool) -> @cmd.Cmd
 
-pub fn focus_annotation_command(String, Json, on_result? : (Bool) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn focus_annotation_command(String, @json.Json, on_result? : (Bool) -> @cmd.Cmd) -> @cmd.Cmd
 
 pub fn interactions_command(SurfaceConfig, (String) -> @cmd.Cmd) -> @cmd.Cmd
 
@@ -44,6 +50,8 @@ pub async fn pdf_document_info(String) -> Result[String, String] noraise
 
 pub fn pdf_find_command(String, Bool) -> @cmd.Cmd
 
+pub fn pdf_fit_page_command(String) -> @cmd.Cmd
+
 pub fn pdf_fit_width_command(String) -> @cmd.Cmd
 
 pub fn pdf_page_command(String, Int32) -> @cmd.Cmd
@@ -56,7 +64,7 @@ pub fn pdf_surface_html() -> String
 
 pub fn pinch_zoom_command(SurfaceConfig, (Int32) -> @cmd.Cmd, min_zoom? : Int32, max_zoom? : Int32) -> @cmd.Cmd
 
-pub fn read_annotations(String, String, Bytes) -> Result[Json, String]
+pub fn read_annotations(String, String, Bytes) -> Result[@json.Json, String]
 
 pub fn render_document(String, String, Bytes, max_rows? : Int32, max_cols? : Int32, fonts? : @fonts.FontRegistry, font_fallbacks? : Map[String, Array[String]]) -> Result[RenderedDocument, String]
 
@@ -66,22 +74,26 @@ pub fn render_surface(SurfaceConfig) -> @html.Html
 
 pub async fn resolve_pdf_selection(String, String) -> Result[String, String] noraise
 
-pub fn select_annotation_command(String, Json, on_result? : (Bool) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn search_virtual_excel_surface(String, String, Int32, scroll? : Bool) -> (Int32, Int32)?
+
+pub fn select_annotation_command(String, @json.Json, on_result? : (Bool) -> @cmd.Cmd) -> @cmd.Cmd
 
 pub fn visual_command(SurfaceConfig) -> @cmd.Cmd
 
 // Errors
 
 // Types and methods
+#derive(Eq)
 pub(all) enum DocumentKind {
   Word
   Excel
   PowerPoint
   Pdf
-} derive(Eq)
+}
 pub fn DocumentKind::equal(Self, Self) -> Bool
 pub fn DocumentKind::not_equal(Self, Self) -> Bool
 
+#derive(Eq)
 pub(all) struct RenderedDocument {
   kind : DocumentKind
   name : String
@@ -89,27 +101,39 @@ pub(all) struct RenderedDocument {
   surface_html : String
   item_count : Int32
   warning : String
-  annotations : Json
-} derive(Eq)
+  annotations : @json.Json
+}
 pub fn RenderedDocument::equal(Self, Self) -> Bool
 pub fn RenderedDocument::not_equal(Self, Self) -> Bool
 
+#derive(Eq)
 pub(all) enum SelectionMaterializationMode {
   Full
   Preview
   Deferred
-} derive(Eq)
+}
 pub fn SelectionMaterializationMode::equal(Self, Self) -> Bool
 pub fn SelectionMaterializationMode::not_equal(Self, Self) -> Bool
 
+#derive(Eq)
 pub(all) struct SelectionMaterializationOptions {
   mode : SelectionMaterializationMode
   max_preview_utf16 : Int32
   max_source_anchors : Int32
-} derive(Eq)
+}
 pub fn SelectionMaterializationOptions::equal(Self, Self) -> Bool
 pub fn SelectionMaterializationOptions::not_equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
+pub(all) struct SlideNotes {
+  page : Int32
+  text : String
+}
+pub fn SlideNotes::equal(Self, Self) -> Bool
+pub fn SlideNotes::not_equal(Self, Self) -> Bool
+pub fn SlideNotes::to_repr(Self) -> @debug.Repr
+
+#derive(Eq)
 pub(all) struct SurfaceConfig {
   surface_id : String
   kind : DocumentKind?
@@ -118,9 +142,20 @@ pub(all) struct SurfaceConfig {
   zoom : Int32
   query : String
   prefer_system_fonts : Bool
-} derive(Eq)
+}
 pub fn SurfaceConfig::equal(Self, Self) -> Bool
 pub fn SurfaceConfig::not_equal(Self, Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WordOutlineEntry {
+  title : String
+  level : Int32
+  selector : String
+  path : String
+}
+pub fn WordOutlineEntry::equal(Self, Self) -> Bool
+pub fn WordOutlineEntry::not_equal(Self, Self) -> Bool
+pub fn WordOutlineEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

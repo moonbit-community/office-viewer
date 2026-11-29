@@ -234,6 +234,7 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
       frame: None,
     }
     self.lazy_sheets[name] = sheet
+    self.lazy_sheet_order.push(name)
     self.listen(viewport.as_event_target(), "scroll", _ => {
       self.schedule_lazy_sheet(sheet)
     })
@@ -436,6 +437,11 @@ fn SurfaceRuntime::draw_lazy_sheet(
           "office-search-hit",
           locale_lowercase(text(cell)).contains(self.lazy_query),
         )
+        toggle_class(
+          cell,
+          "office-search-current",
+          self.lazy_search_active == Some((sheet.name, bounds.row, bounds.col)),
+        )
       }
       place_lazy_cell(sheet, cell, bounds, x, y, sx, sy)
       append(tr, cell)
@@ -629,6 +635,84 @@ fn SurfaceRuntime::reveal_lazy_cell(
 }
 
 ///|
+fn SurfaceRuntime::lazy_search_matches(
+  self : SurfaceRuntime,
+  needle : String,
+) -> Array[(String, Int32, Int32)] {
+  let matches : Array[(String, Int32, Int32)] = []
+  if needle == "" {
+    return matches
+  }
+  for name in self.lazy_sheet_order {
+    guard self.lazy_sheets.get(name) is Some(sheet) else { continue }
+    for cell in sheet.records {
+      let row = lazy_integer(lazy_cell(cell, 0))
+      let col = lazy_integer(lazy_cell(cell, 1))
+      if !locale_lowercase(string(lazy_cell(cell, 2))).contains(needle) {
+        continue
+      }
+      if lazy_merge(sheet, row, col) is Some(area) &&
+        (area.row != row || area.col != col) {
+        continue
+      }
+      matches.push((sheet.name, row, col))
+    }
+  }
+  matches
+}
+
+///|
+fn SurfaceRuntime::search_lazy_excel_navigate(
+  self : SurfaceRuntime,
+  query : String,
+  target_index : Int32,
+  scroll : Bool,
+) -> (Int32, Int32) {
+  let needle = locale_lowercase(query.trim().to_owned())
+  self.lazy_query = needle
+  if needle == "" {
+    self.lazy_search_active = None
+    for sheet in self.lazy_sheets.values() {
+      self.draw_lazy_sheet(sheet)
+    }
+    return (0, 0)
+  }
+  let matches = self.lazy_search_matches(needle)
+  if matches.is_empty() {
+    self.lazy_search_active = None
+    for sheet in self.lazy_sheets.values() {
+      self.draw_lazy_sheet(sheet)
+    }
+    return (0, 0)
+  }
+  let total = matches.length()
+  let index = (target_index % total + total) % total
+  let (sheet_name, row, col) = matches[index]
+  self.lazy_search_active = Some((sheet_name, row, col))
+  if scroll {
+    ignore(self.reveal_lazy_cell(sheet_name, row, col))
+  } else {
+    for sheet in self.lazy_sheets.values() {
+      self.draw_lazy_sheet(sheet)
+    }
+  }
+  (index + 1, total)
+}
+
+///|
+pub fn search_virtual_excel(
+  id : String,
+  query : String,
+  target_index : Int32,
+  scroll~ : Bool = true,
+) -> (Int32, Int32)? {
+  guard surfaces.get(id) is Some(runtime) && !runtime.lazy_sheets.is_empty() else {
+    return None
+  }
+  Some(runtime.search_lazy_excel_navigate(query, target_index, scroll))
+}
+
+///|
 fn SurfaceRuntime::search_lazy_excel(
   self : SurfaceRuntime,
   query : String,
@@ -638,33 +722,16 @@ fn SurfaceRuntime::search_lazy_excel(
     return
   }
   self.lazy_query = needle
-  if needle != "" {
-    for sheet in self.lazy_sheets.values() {
-      if sheet.records
-        .iter()
-        .find_first(cell => {
-          let row = lazy_integer(lazy_cell(cell, 0))
-          let col = lazy_integer(lazy_cell(cell, 1))
-          let matched = locale_lowercase(string(lazy_cell(cell, 2))).contains(
-            needle,
-          )
-          matched &&
-          (match lazy_merge(sheet, row, col) {
-            Some(area) => area.row == row && area.col == col
-            None => true
-          })
-        })
-        is Some(cell) {
-        ignore(
-          self.reveal_lazy_cell(
-            sheet.name,
-            lazy_integer(lazy_cell(cell, 0)),
-            lazy_integer(lazy_cell(cell, 1)),
-          ),
-        )
-        return
-      }
+  if needle == "" {
+    self.lazy_search_active = None
+  } else {
+    let matches = self.lazy_search_matches(needle)
+    if matches.get(0) is Some((sheet_name, row, col)) {
+      self.lazy_search_active = Some((sheet_name, row, col))
+      ignore(self.reveal_lazy_cell(sheet_name, row, col))
+      return
     }
+    self.lazy_search_active = None
   }
   for sheet in self.lazy_sheets.values() {
     self.draw_lazy_sheet(sheet)

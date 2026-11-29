@@ -171,6 +171,18 @@ extern "js" fn excel_reveal_hook(
   #| (node, reveal) => { node.__officeRevealExcelCell = reveal; }
 
 ///|
+extern "js" fn excel_search_hook(
+  node : @dom.Element,
+  search : (String, Int32, Bool) -> Array[Int32],
+) =
+  #| (node, search) => {
+  #|   node.__officeSearchExcel = (query, targetIndex = 0, scroll = true) => {
+  #|     const pair = search(String(query || ""), Number(targetIndex) || 0, Boolean(scroll));
+  #|     return { current: pair[0] || 0, total: pair[1] || 0 };
+  #|   };
+  #| }
+
+///|
 extern "js" fn svg_screen_matrix(
   node : @dom.Element,
 ) -> @js.Nullable[@js.Value] = "node => typeof node.getScreenCTM === 'function' ? node.getScreenCTM() : null"

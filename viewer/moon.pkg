@@ -4,12 +4,16 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
+  "moonbit-community/flate/zip",
   "moonbitlang/x/crypto",
   "moonbitlang/docx2html",
   "moonbitlang/docx2html/document",
   "moonbitlang/docx2html/docx" @reader,
+  "moonbitlang/docx2html/opc",
+  "moonbitlang/docx2html/xml",
   "moonbitlang/mbtexcel",
   "moonbitlang/mbtexcel/inspect",
   "moonbitlang/mbtexcel/xlsx",
@@ -23,10 +27,7 @@ import {
 }
 
 import {
-  "moonbit-community/flate/zip",
   "moonbitlang/mbtexcel/demos",
-  "moonbitlang/docx2html/opc",
-  "moonbitlang/core/encoding/utf8",
 } for "wbtest"
 
 import {

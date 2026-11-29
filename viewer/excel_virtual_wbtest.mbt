@@ -67,7 +67,7 @@ test "full Excel extents stay sparse and formula values keep their source expres
           _,
           String("21*2"),
           False,
-        ]
+        ],
       )
     }),
   )
@@ -88,7 +88,7 @@ test "a formula returning an empty string remains an empty displayed value" {
     cells
     is [
       Array(
-        [Number(1200, ..), Number(1, ..), String(""), _, String("\"\""), False]
+        [Number(1200, ..), Number(1, ..), String(""), _, String("\"\""), False],
       ),
     ],
   )

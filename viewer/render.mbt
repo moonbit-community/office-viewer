@@ -1,10 +1,11 @@
 ///|
+#derive(Eq)
 pub(all) enum DocumentKind {
   Word
   Excel
   PowerPoint
   Pdf
-} derive(Eq)
+}
 
 ///|
 pub extend DocumentKind with Eq::{equal, not_equal}
@@ -13,6 +14,7 @@ pub extend DocumentKind with Eq::{equal, not_equal}
 /// The renderer output consumed by both the standalone shell and OpenSeek.
 /// `file` is owned by the host. The standalone demo uses a mock path; an
 /// embedded host should pass the real path used by `office.mbt`.
+#derive(Eq)
 pub(all) struct RenderedDocument {
   kind : DocumentKind
   name : String
@@ -21,7 +23,7 @@ pub(all) struct RenderedDocument {
   item_count : Int32
   warning : String
   annotations : Json
-} derive(Eq)
+}
 
 ///|
 pub extend RenderedDocument with Eq::{equal, not_equal}
@@ -401,13 +403,18 @@ pub fn render_document(
           }
           None => rendered_pages
         }
+        let outline_entries = match annotated {
+          Some(value) => word_outline_entries(value)
+          None => []
+        }
         Ok({
           kind,
           name,
           file,
           surface_html: render_warning_html(document.unsupported) +
           word_surface(pages) +
-          annotations_script(annotations),
+          annotations_script(annotations) +
+          word_outline_script(outline_entries),
           annotations,
           item_count: pages.length(),
           warning: if document.unsupported.is_empty() {
@@ -535,6 +542,11 @@ pub fn render_document(
           output.write_string("</article>")
         }
         output.write_string("</div>")
+        let slide_notes = extract_pptx_notes_from_parts(
+          bytes,
+          layout.slide_parts,
+        )
+        output.write_string(pptx_notes_script(slide_notes))
         Ok({
           kind,
           name,
