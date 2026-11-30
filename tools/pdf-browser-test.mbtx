@@ -1,4 +1,4 @@
-///|
+----
 import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
@@ -10,6 +10,7 @@ import {
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
 }
+----
 
 ///|
 fn stream(contents : String) -> String {
