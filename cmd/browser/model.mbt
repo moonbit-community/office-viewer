@@ -1,11 +1,10 @@
 ///|
-#derive(Eq)
 enum DocumentKind {
   Word
   Excel
   PowerPoint
   Pdf
-}
+} derive(Eq)
 
 ///|
 struct FilePayload {
@@ -14,7 +13,6 @@ struct FilePayload {
 }
 
 ///|
-#derive(Eq)
 struct LoadedDocument {
   kind : DocumentKind
   name : String
@@ -23,10 +21,9 @@ struct LoadedDocument {
   item_count : Int32
   warning : String
   annotations : Json
-}
+} derive(Eq)
 
 ///|
-#derive(Eq)
 struct Model {
   kind : DocumentKind?
   file_name : String
@@ -58,7 +55,7 @@ struct Model {
   password_required : Bool
   password : String
   password_incorrect : Bool
-}
+} derive(Eq)
 
 ///|
 fn initial_model() -> Model {

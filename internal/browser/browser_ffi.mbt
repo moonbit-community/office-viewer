@@ -173,7 +173,7 @@ extern "js" fn excel_reveal_hook(
 ///|
 extern "js" fn excel_search_hook(
   node : @dom.Element,
-  search : (String, Int32, Bool) -> Array[Int32],
+  search : (String, Int32, Bool) -> FixedArray[Int32],
 ) =
   #| (node, search) => {
   #|   node.__officeSearchExcel = (query, targetIndex = 0, scroll = true) => {

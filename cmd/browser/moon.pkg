@@ -9,7 +9,7 @@ import {
   "moonbit-community/office-viewer/viewer",
 }
 
-warnings = "-alert_experimental-alert_xss_vulnerable"
+warnings = "-alert_experimental-alert_xss_vulnerable-deprecated_syntax"
 
 supported_targets = "js"
 

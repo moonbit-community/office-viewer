@@ -1,17 +1,13 @@
 ///|
-#derive(Eq, Debug)
 pub(all) struct WordOutlineEntry {
   title : String
   level : Int32
   selector : String
   path : String
-}
+} derive(Eq)
 
 ///|
 pub extend WordOutlineEntry with Eq::{equal, not_equal}
-
-///|
-pub extend WordOutlineEntry with Debug::{to_repr}
 
 ///|
 fn parse_heading_level_label(raw : String) -> Int32? {

@@ -6,12 +6,11 @@
 // office.mbt selectors and retain an untruncated text-range reference.
 
 ///|
-#derive(Eq)
 pub(all) enum SelectionMaterializationMode {
   Full
   Preview
   Deferred
-}
+} derive(Eq)
 
 ///|
 pub extend SelectionMaterializationMode with Eq::{equal, not_equal}
@@ -21,12 +20,11 @@ pub extend SelectionMaterializationMode with Eq::{equal, not_equal}
 /// matching browser ranges and office.mbt reader offsets. DOCX/XLSX source
 /// anchors are bounded; PDF materializations carry only their complete range
 /// reference and never emit per-item anchors.
-#derive(Eq)
 pub(all) struct SelectionMaterializationOptions {
   mode : SelectionMaterializationMode
   max_preview_utf16 : Int32
   max_source_anchors : Int32
-}
+} derive(Eq)
 
 ///|
 pub extend SelectionMaterializationOptions with Eq::{equal, not_equal}

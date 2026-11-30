@@ -1,15 +1,11 @@
 ///|
-#derive(Eq, Debug)
 pub(all) struct SlideNotes {
   page : Int32
   text : String
-}
+} derive(Eq)
 
 ///|
 pub extend SlideNotes with Eq::{equal, not_equal}
-
-///|
-pub extend SlideNotes with Debug::{to_repr}
 
 ///|
 fn xml_local_name(name : String) -> String {

@@ -238,7 +238,7 @@ pub fn install_surface_interactions(
       let (current, total) = runtime.search_lazy_excel_navigate(
         query, target_index, scroll,
       )
-      [current, total]
+      FixedArray::from_array([current, total])
     })
   }
   runtime.read_annotations()

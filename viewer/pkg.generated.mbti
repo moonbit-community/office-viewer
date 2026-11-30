@@ -4,7 +4,6 @@ package "moonbit-community/office-viewer/viewer"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
-  "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/pagelayout/fonts",
 }
@@ -124,14 +123,13 @@ pub(all) struct SelectionMaterializationOptions {
 pub fn SelectionMaterializationOptions::equal(Self, Self) -> Bool
 pub fn SelectionMaterializationOptions::not_equal(Self, Self) -> Bool
 
-#derive(Eq, @debug.Debug)
+#derive(Eq)
 pub(all) struct SlideNotes {
   page : Int32
   text : String
 }
 pub fn SlideNotes::equal(Self, Self) -> Bool
 pub fn SlideNotes::not_equal(Self, Self) -> Bool
-pub fn SlideNotes::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct SurfaceConfig {
@@ -146,7 +144,7 @@ pub(all) struct SurfaceConfig {
 pub fn SurfaceConfig::equal(Self, Self) -> Bool
 pub fn SurfaceConfig::not_equal(Self, Self) -> Bool
 
-#derive(Eq, @debug.Debug)
+#derive(Eq)
 pub(all) struct WordOutlineEntry {
   title : String
   level : Int32
@@ -155,7 +153,6 @@ pub(all) struct WordOutlineEntry {
 }
 pub fn WordOutlineEntry::equal(Self, Self) -> Bool
 pub fn WordOutlineEntry::not_equal(Self, Self) -> Bool
-pub fn WordOutlineEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -74,26 +74,29 @@ fn pptx_with_notes_fixture() -> Bytes raise {
 test "Word outline extracts Title and Heading levels with canonical selectors" {
   let bytes = docx_with_headings_fixture()
   let entries = extract_word_outline(bytes)
-  assert_eq(entries, [
-    {
-      title: "Quarterly Report",
-      level: 1,
-      selector: "/docx/body/p[1]",
-      path: "p[1]",
-    },
-    {
-      title: "1. Revenue",
-      level: 1,
-      selector: "/docx/body/p[3]",
-      path: "p[3]",
-    },
-    {
-      title: "1.1 Regional Breakdown",
-      level: 2,
-      selector: "/docx/body/p[4]",
-      path: "p[4]",
-    },
-  ])
+  assert_true(
+    entries ==
+    [
+      {
+        title: "Quarterly Report",
+        level: 1,
+        selector: "/docx/body/p[1]",
+        path: "p[1]",
+      },
+      {
+        title: "1. Revenue",
+        level: 1,
+        selector: "/docx/body/p[3]",
+        path: "p[3]",
+      },
+      {
+        title: "1.1 Regional Breakdown",
+        level: 2,
+        selector: "/docx/body/p[4]",
+        path: "p[4]",
+      },
+    ],
+  )
   guard render_document("report.docx", "/demo/report.docx", bytes)
     is Ok(rendered) else {
     fail("expected Word fixture to render")
@@ -106,9 +109,12 @@ test "Word outline extracts Title and Heading levels with canonical selectors" {
 test "PowerPoint speaker notes skip slide-number placeholders and embed notes metadata" {
   let bytes = pptx_with_notes_fixture()
   let notes = extract_pptx_notes(bytes)
-  assert_eq(notes, [
-    { page: 1, text: "Introduce the Q3 roadmap.\nHighlight retention gains.", },
-  ])
+  assert_true(
+    notes ==
+    [
+      { page: 1, text: "Introduce the Q3 roadmap.\nHighlight retention gains." },
+    ],
+  )
   guard render_document("slides.pptx", "/demo/slides.pptx", bytes)
     is Ok(rendered) else {
     fail("expected PPTX fixture with notes to render")
