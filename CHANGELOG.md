@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Replace deprecated `moonbit-community/flate` with MoonBit's standard-library ZIP APIs.
+- Update Office dependencies and fix the Pages build and helper scripts for MoonBit 1.0.
+
 ## 0.3.0
 
 - Emit resolved PDF outline bookmarks (`status: "outline"`) from `pdf-runtime.js` and add `pdf_fit_page_command` (`page-fit`).
