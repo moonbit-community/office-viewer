@@ -60,7 +60,7 @@ fn fixture_pdf() -> Bytes {
   ]
   let output = StringBuilder()
   output.write_string("%PDF-1.7\n")
-  let offsets : Array[Int] = []
+  let offsets : Array[Int32] = []
   for i, object in objects {
     offsets.push(output.to_string().length())
     output.write_string("\{i + 1} 0 obj\n" + object + "\nendobj\n")
@@ -79,7 +79,7 @@ fn fixture_pdf() -> Bytes {
 ///|
 struct Browser {
   socket : @websocket.Conn
-  mut id : Int
+  mut id : Int32
   errors : Array[Json]
   checks : Array[String]
 }
@@ -88,7 +88,7 @@ struct Browser {
 async fn Browser::command(
   self : Browser,
   operation : String,
-  params? : Json = {},
+  params~ : Json = {},
 ) -> Json {
   self.id += 1
   let id = self.id

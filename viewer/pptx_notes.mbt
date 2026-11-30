@@ -1,8 +1,9 @@
 ///|
+#derive(Eq)
 pub(all) struct SlideNotes {
   page : Int32
   text : String
-} derive(Eq)
+}
 
 ///|
 pub extend SlideNotes with Eq::{equal, not_equal}

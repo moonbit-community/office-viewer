@@ -1,4 +1,5 @@
 ///|
+#derive(Eq)
 pub(all) struct SurfaceConfig {
   surface_id : String
   kind : DocumentKind?
@@ -7,7 +8,7 @@ pub(all) struct SurfaceConfig {
   zoom : Int32
   query : String
   prefer_system_fonts : Bool
-} derive(Eq)
+}
 
 ///|
 pub extend SurfaceConfig with Eq::{equal, not_equal}

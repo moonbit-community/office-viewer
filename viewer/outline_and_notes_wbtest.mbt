@@ -112,7 +112,10 @@ test "PowerPoint speaker notes skip slide-number placeholders and embed notes me
   assert_true(
     notes ==
     [
-      { page: 1, text: "Introduce the Q3 roadmap.\nHighlight retention gains." },
+      {
+        page: 1,
+        text: "Introduce the Q3 roadmap.\nHighlight retention gains.",
+      },
     ],
   )
   guard render_document("slides.pptx", "/demo/slides.pptx", bytes)

@@ -1,10 +1,11 @@
 ///|
+#derive(Eq)
 pub(all) struct WordOutlineEntry {
   title : String
   level : Int32
   selector : String
   path : String
-} derive(Eq)
+}
 
 ///|
 pub extend WordOutlineEntry with Eq::{equal, not_equal}
