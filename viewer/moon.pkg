@@ -4,10 +4,10 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
+  "moonbitlang/core/archive/zip",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "moonbit-community/flate/zip",
   "moonbitlang/x/crypto",
   "moonbitlang/docx2html",
   "moonbitlang/docx2html/document",
@@ -39,3 +39,7 @@ warnings = "-alert_experimental-alert_xss_vulnerable-deprecated_syntax"
 supported_targets = "js"
 
 pkgtype(kind: "library")
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+)

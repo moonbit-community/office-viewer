@@ -182,10 +182,8 @@ as source rows or duplicate wrappers/markers.
 
 ## Reproducible dependency build
 
-The annotation APIs are tested with published `docx2html 0.7.0`,
-`mbtexcel 0.3.0`, `pagelayout 0.8.0`, and Rabbita `0.16.3` from the
-viewer manifest. Sibling checkouts are not required. Use MoonBit
-`0.10.15+943464bfa`, run `moon update`, then `moon check --target js`,
-`moon test --target js`, and `moon build --target js` in this repository.
-See [the README](../README.md#run-locally) for browser dependencies and
-[rendering support](rendering-support.md) for upstream fixes awaiting release.
+The annotation APIs use the published versions in [the viewer manifest](../moon.mod).
+Sibling checkouts are not required. Follow [the README](../README.md#run-locally)
+for the toolchain, dependency setup, and tests; run `moon build --target js` to
+build the viewer. See [rendering support](rendering-support.md) for upstream
+fixes awaiting release.

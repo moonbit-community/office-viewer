@@ -35,8 +35,8 @@ unsupported formulas remain visibly marked as pending.
 ## Run locally
 
 Use the [official MoonBit toolchain](https://www.moonbitlang.com/download)
-`0.10.15+943464bfa` and Node.js 24. Dependencies resolve from the Mooncakes
-registry, including the PPTX renderer in `moonbitlang/pagelayout@0.8.1`
+`1.0.0-rc1+3c0520448` and Node.js 24. Dependencies resolve from the Mooncakes
+registry, including the PPTX renderer in `moonbitlang/pagelayout`
 from [office.mbt#654](https://github.com/moonbitlang/office.mbt/pull/654).
 No local `moon.work` or renderer source checkout is required. Local builds,
 PR checks and the deployed build all use the published dependencies.
