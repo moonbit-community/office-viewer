@@ -88,6 +88,14 @@ pub fn pdf_fit_width_command(surface_id : String) -> @rabbita.Cmd {
 }
 
 ///|
+pub fn pdf_fit_page_command(surface_id : String) -> @rabbita.Cmd {
+  @cmd.custom_cmd(
+    _ => pdf_control(surface_id, "fit-page", ""),
+    kind=@cmd.after_render,
+  )
+}
+
+///|
 pub fn pdf_find_command(surface_id : String, previous : Bool) -> @rabbita.Cmd {
   @cmd.custom_cmd(
     _ => {
@@ -176,6 +184,7 @@ extern "js" fn pdf_control(
   #|   if (operation === "page") session.viewer.currentPageNumber = Math.max(1, Math.min(session.doc.numPages, Number(value) || 1));
   #|   if (operation === "rotation") session.viewer.pagesRotation = ((Number(value) % 360) + 360) % 360;
   #|   if (operation === "fit") session.viewer.currentScaleValue = "page-width";
+  #|   if (operation === "fit-page") session.viewer.currentScaleValue = "page-fit";
   #|   if (operation === "find") session.findAgain(value === "previous");
   #| }
 

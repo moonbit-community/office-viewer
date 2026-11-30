@@ -214,6 +214,44 @@ class PdfSession {
     this.apply(this.options.zoom, this.options.query, false);
     this.host.dataset.pdfReady = "true";
     this.state({ status: "ready", pages: this.doc.numPages, document: this.identity });
+    this.resolveOutline().then(items => {
+      if (this.alive) this.state({ status: "outline", items });
+    }).catch(() => {});
+  }
+
+  async resolveOutline() {
+    if (!this.doc) return [];
+    const raw = await this.doc.getOutline();
+    if (!Array.isArray(raw) || !raw.length) return [];
+    return this.resolveOutlineItems(raw, 0);
+  }
+
+  async resolveOutlineItems(items, depth) {
+    if (!Array.isArray(items) || depth > 8) return [];
+    const result = [];
+    for (const item of items) {
+      if (!item || typeof item.title !== "string") continue;
+      const title = item.title.replace(/\s+/g, " ").trim();
+      if (!title) continue;
+      let page = null;
+      try {
+        let dest = item.dest;
+        if (typeof dest === "string") dest = await this.doc.getDestination(dest);
+        if (Array.isArray(dest) && dest[0] != null) {
+          if (typeof dest[0] === "number" && Number.isInteger(dest[0])) {
+            page = dest[0] + 1;
+          } else if (typeof dest[0] === "object") {
+            const index = await this.doc.getPageIndex(dest[0]);
+            if (Number.isInteger(index)) page = index + 1;
+          }
+        }
+      } catch (_) {}
+      const children = Array.isArray(item.items) && item.items.length
+        ? await this.resolveOutlineItems(item.items, depth + 1)
+        : [];
+      result.push({ title, page, items: children });
+    }
+    return result;
   }
 
   async pageData(number) {

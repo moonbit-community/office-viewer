@@ -11,4 +11,5 @@ using @browser_runtime {
   focus_surface_annotation,
   select_surface_annotation,
   clear_surface_selection,
+  search_virtual_excel,
 }

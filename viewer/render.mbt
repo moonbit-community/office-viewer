@@ -401,13 +401,18 @@ pub fn render_document(
           }
           None => rendered_pages
         }
+        let outline_entries = match annotated {
+          Some(value) => word_outline_entries(value)
+          None => []
+        }
         Ok({
           kind,
           name,
           file,
           surface_html: render_warning_html(document.unsupported) +
           word_surface(pages) +
-          annotations_script(annotations),
+          annotations_script(annotations) +
+          word_outline_script(outline_entries),
           annotations,
           item_count: pages.length(),
           warning: if document.unsupported.is_empty() {
@@ -535,6 +540,11 @@ pub fn render_document(
           output.write_string("</article>")
         }
         output.write_string("</div>")
+        let slide_notes = extract_pptx_notes_from_parts(
+          bytes,
+          layout.slide_parts,
+        )
+        output.write_string(pptx_notes_script(slide_notes))
         Ok({
           kind,
           name,

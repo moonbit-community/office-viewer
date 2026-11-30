@@ -1,6 +1,6 @@
 name = "moonbit-community/office-viewer"
 
-version = "0.2.4"
+version = "0.3.0"
 
 import {
   "moonbit-community/rabbita@0.16.3",

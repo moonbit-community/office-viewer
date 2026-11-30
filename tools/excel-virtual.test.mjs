@@ -158,3 +158,21 @@ test('clearing an older feedback selection preserves a newer pointer gesture whi
   await page.mouse.down();await page.keyboard.press('Escape');await page.mouse.up();
   assert.equal(await page.evaluate(()=>events.length),before);
 });
+
+test('__officeSearchExcel counts and navigates virtual matches across rows and columns',async t=>{
+  const page=await setup(t);
+  const first=await page.evaluate(()=>document.getElementById('document').__officeSearchExcel('BEYOND',0,true));
+  assert.equal(first.current,1);
+  assert.ok(first.total>=2);
+  await frame(page);
+  assert.equal(await page.locator('td.office-search-current').getAttribute('data-cell'),'A1200');
+  const second=await page.evaluate(()=>document.getElementById('document').__officeSearchExcel('BEYOND',1,true));
+  assert.equal(second.current,2);
+  assert.equal(second.total,first.total);
+  await frame(page);
+  assert.equal(await page.locator('td.office-search-current').getAttribute('data-cell'),'IW1200');
+  const cleared=await page.evaluate(()=>document.getElementById('document').__officeSearchExcel('',0,false));
+  assert.deepEqual(cleared,{current:0,total:0});
+  await frame(page);
+  assert.equal(await page.locator('td.office-search-current').count(),0);
+});

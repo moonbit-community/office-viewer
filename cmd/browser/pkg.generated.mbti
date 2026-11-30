@@ -6,13 +6,16 @@ package "moonbit-community/office-viewer/cmd/browser"
 // Errors
 
 // Types and methods
-type DocumentKind derive(Eq)
+#derive(Eq)
+type DocumentKind
 
 type FilePayload
 
-type LoadedDocument derive(Eq)
+#derive(Eq)
+type LoadedDocument
 
-type Model derive(Eq)
+#derive(Eq)
+type Model
 
 type Msg
 

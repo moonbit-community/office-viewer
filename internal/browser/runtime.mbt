@@ -63,8 +63,10 @@ priv struct SurfaceRuntime {
   markers : Array[MarkerGroup]
   bodies : Array[(@dom.Element, Annotation)]
   lazy_sheets : Map[String, LazySheet]
+  lazy_sheet_order : Array[String]
   mut lazy_styles : Json
   mut lazy_query : String
+  mut lazy_search_active : (String, Int32, Int32)?
   mut alive : Bool
   mut pointer : SurfacePointer?
   mut word_selection_payload : String?
@@ -137,6 +139,8 @@ fn SurfaceRuntime::dispose(self : SurfaceRuntime) -> Unit {
     }
   }
   self.lazy_sheets.clear()
+  self.lazy_sheet_order.clear()
+  self.lazy_search_active = None
   if self.layout_frame is Some(frame) {
     @dom.window().cancel_animation_frame(frame)
   }
@@ -153,6 +157,7 @@ fn SurfaceRuntime::dispose(self : SurfaceRuntime) -> Unit {
     name in [
       "__officeViewerCleanup", "__officeFocusAnnotation", "__officeSelectAnnotation",
       "__officeLayoutAnnotations", "__officeLayoutObjects", "__officeRevealExcelCell",
+      "__officeSearchExcel",
     ] {
     self.host.remove_property(name)
   }
@@ -194,8 +199,10 @@ pub fn install_surface_interactions(
     markers: [],
     bodies: [],
     lazy_sheets: Map([]),
+    lazy_sheet_order: [],
     lazy_styles: Json::null(),
     lazy_query: "",
+    lazy_search_active: None,
     alive: true,
     pointer: None,
     word_selection_payload: None,
@@ -226,6 +233,14 @@ pub fn install_surface_interactions(
   excel_reveal_hook(host, (sheet, row, column) => {
     runtime.reveal_lazy_cell(sheet, row, column)
   })
+  if !runtime.lazy_sheets.is_empty() {
+    excel_search_hook(host, (query, target_index, scroll) => {
+      let (current, total) = runtime.search_lazy_excel_navigate(
+        query, target_index, scroll,
+      )
+      FixedArray::from_array([current, total])
+    })
+  }
   runtime.read_annotations()
   runtime.mount_annotations()
   runtime.install_selection()

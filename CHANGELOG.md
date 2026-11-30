@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Emit resolved PDF outline bookmarks (`status: "outline"`) from `pdf-runtime.js` and add `pdf_fit_page_command` (`page-fit`).
+- Extract Word document headings (`Title` and `Heading 1-6`) via `extract_word_outline` and embed inert `.office-outline-metadata` JSON in Word surfaces.
+- Expose full-workbook virtual Excel search and navigation via `search_virtual_excel_surface` and the `__officeSearchExcel` surface hook, painting `.office-search-current` across virtual redraws.
+- Extract PowerPoint speaker notes (`ppt/notesSlides/notesSlideN.xml`, skipping slide-number/footer placeholders) via `extract_pptx_notes` and embed inert `.office-pptx-notes` JSON in PowerPoint surfaces.
+- Update `#derive(...)` attributes for MoonBit 1.0 compatibility.
+
 ## 0.2.3 (unreleased)
 
 - Add a reusable Word/PDF page-thumbnail list with lazy rendering, bounded

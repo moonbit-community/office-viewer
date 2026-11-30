@@ -188,3 +188,17 @@ pub fn clear_selection_command(surface_id : String) -> @rabbita.Cmd {
     kind=@cmd.after_render,
   )
 }
+
+///|
+/// Search across all sheets and rows of an active virtualized Excel surface,
+/// highlight the target match (`target_index`, wrapping modulo match count),
+/// and optionally reveal it in the viewport. Returns `None` when the surface is
+/// not a virtualized Excel workbook.
+pub fn search_virtual_excel_surface(
+  surface_id : String,
+  query : String,
+  target_index : Int32,
+  scroll~ : Bool = true,
+) -> (Int32, Int32)? {
+  search_virtual_excel(surface_id, query, target_index, scroll~)
+}
