@@ -1,14 +1,13 @@
 name = "moonbit-community/office-viewer"
 
-version = "0.3.0"
+version = "0.3.1"
 
 import {
-  "moonbit-community/rabbita@0.16.3",
-  "moonbitlang/docx2html@0.7.1",
-  "moonbitlang/mbtexcel@0.3.1",
-  "moonbitlang/pagelayout@0.8.1",
-  "moonbitlang/x@0.5.6",
-  "moonbit-community/flate@0.10.0",
+  "moonbit-community/rabbita@0.17.2",
+  "moonbitlang/docx2html@0.8.0",
+  "moonbitlang/mbtexcel@0.4.0",
+  "moonbitlang/pagelayout@0.8.4",
+  "moonbitlang/x@0.5.9",
 }
 
 license = "Apache-2.0"

@@ -1,8 +1,9 @@
 ///|
+#derive(Eq)
 pub(all) struct SlideNotes {
   page : Int32
   text : String
-} derive(Eq)
+}
 
 ///|
 pub extend SlideNotes with Eq::{equal, not_equal}
@@ -179,7 +180,7 @@ fn resolve_notes_part_for_slide(
 
 ///|
 fn index_zip_entries(bytes : Bytes) -> Map[String, BytesView]? {
-  let archive = @zip.read(bytes.exact_view()) catch { _ => return None }
+  let archive = @zip.read_all(bytes) catch { _ => return None }
   let map : Map[String, BytesView] = Map([])
   for entry in archive.entries() {
     let name = entry.name()

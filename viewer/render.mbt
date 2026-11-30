@@ -1,10 +1,11 @@
 ///|
+#derive(Eq)
 pub(all) enum DocumentKind {
   Word
   Excel
   PowerPoint
   Pdf
-} derive(Eq)
+}
 
 ///|
 pub extend DocumentKind with Eq::{equal, not_equal}
@@ -13,6 +14,7 @@ pub extend DocumentKind with Eq::{equal, not_equal}
 /// The renderer output consumed by both the standalone shell and OpenSeek.
 /// `file` is owned by the host. The standalone demo uses a mock path; an
 /// embedded host should pass the real path used by `office.mbt`.
+#derive(Eq)
 pub(all) struct RenderedDocument {
   kind : DocumentKind
   name : String
@@ -21,7 +23,7 @@ pub(all) struct RenderedDocument {
   item_count : Int32
   warning : String
   annotations : Json
-} derive(Eq)
+}
 
 ///|
 pub extend RenderedDocument with Eq::{equal, not_equal}
