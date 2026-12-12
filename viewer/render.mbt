@@ -417,17 +417,7 @@ pub fn render_document(
           word_outline_script(outline_entries),
           annotations,
           item_count: pages.length(),
-          warning: if document.unsupported.is_empty() {
-            ""
-          } else {
-            "Preview limitation: " +
-            document.unsupported[0] +
-            (if document.unsupported.length() > 1 {
-              " (additional limitations listed in the preview)"
-            } else {
-              ""
-            })
-          },
+          warning: preview_limitation_warning(document.unsupported),
         })
       }
       Excel => {
@@ -504,7 +494,9 @@ pub fn render_document(
           fonts?,
           font_fallbacks~,
           allow_bundled_fallbacks=true,
+          skip_unsupported=true,
         )
+        let limitations = layout.unsupported.map(finding => finding.to_string())
         let annotations = bind_annotation_snapshot(
           annotation_envelope(
             name,
@@ -516,17 +508,18 @@ pub fn render_document(
           ),
           bytes,
         )
-        let warning = if layout.font_substitutions.is_empty() {
+        let substitutions = if layout.font_substitutions.is_empty() {
           ""
         } else {
           "Font substitutions: " + layout.font_substitutions.join("; ")
         }
         let output = StringBuilder()
-        if !warning.is_empty() {
+        output.write_string(render_warning_html(limitations))
+        if !substitutions.is_empty() {
           output.write_string(
             "<details class=\"office-font-substitutions\" style=\"margin:0 0 12px;padding:8px 12px;border:1px solid #e6c577;background:#fff9ed;color:#6e4c17;font:12px/1.5 system-ui,sans-serif;overflow-wrap:anywhere\"><summary>Font substitutions (\{layout.font_substitutions.length()})</summary>",
           )
-          output.write_string(@xlsx2html.escape_html(warning))
+          output.write_string(@xlsx2html.escape_html(substitutions))
           output.write_string("</details>")
         }
         output.write_string("<div class=\"word-pages pptx-pages\">")
@@ -553,7 +546,9 @@ pub fn render_document(
           file,
           surface_html: output.to_string(),
           item_count: layout.model.pages.length(),
-          warning,
+          warning: [preview_limitation_warning(limitations), substitutions]
+          .filter(part => !part.is_empty())
+          .join(". "),
           annotations,
         })
       }

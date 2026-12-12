@@ -57,3 +57,19 @@ fn render_warning_html(warnings : Array[String]) -> String {
   )
   output.to_string()
 }
+
+///|
+/// The one-line summary that accompanies `render_warning_html`: the first
+/// limitation, with a pointer to the full list when there are more.
+fn preview_limitation_warning(warnings : Array[String]) -> String {
+  if warnings.is_empty() {
+    return ""
+  }
+  "Preview limitation: " +
+  warnings[0] +
+  (if warnings.length() > 1 {
+    " (additional limitations listed in the preview)"
+  } else {
+    ""
+  })
+}
