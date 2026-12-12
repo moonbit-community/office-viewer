@@ -26,7 +26,7 @@ and range selectors derived from worksheet coordinates, including merged cells.
 
 ## Rendering limits and frozen panes
 
-DOCX surfaces carry the layout reader's limitations banner and
+DOCX and PPTX surfaces carry the layout reader's limitations banner and
 `office.render.diagnostics.v1` JSON. Preserve these elements when embedding.
 The JSON reports `complete: false`, counted `items` (`feature`, `count`), and a
 `truncated` flag when more than 64 distinct warnings exist. Absence of the

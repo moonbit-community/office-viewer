@@ -1,5 +1,6 @@
 ///|
-fn pptx_fixture() -> Bytes raise {
+/// `slide2_extra` is spliced into the second slide's shape tree.
+fn pptx_fixture(slide2_extra~ : String = "") -> Bytes raise {
   let archive = @zip.Archive::Archive()
   archive.insert(
     "[Content_Types].xml",
@@ -34,7 +35,9 @@ fn pptx_fixture() -> Bytes raise {
   archive.insert(
     "ppt/slides/slide2.xml",
     @utf8.encode(
-      "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"F1F5F9\"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Text 2\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"571500\"/><a:ext cx=\"7874000\" cy=\"889000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"3200\"><a:solidFill><a:srgbClr val=\"142F55\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t>Second slide</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Text 3\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"1651000\"/><a:ext cx=\"7747000\" cy=\"762000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"2000\"><a:solidFill><a:srgbClr val=\"142F55\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t>Search, zoom and page navigation</a:t></a:r></a:p></p:txBody></p:sp><p:pic><p:nvPicPr><p:cNvPr id=\"5\" name=\"Synthetic checkerboard\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"image\"/><a:srcRect l=\"10000\" r=\"10000\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"4635500\" y=\"2857500\"/><a:ext cx=\"3810000\" cy=\"1397000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"55B6A4\"/></a:solidFill></a:ln></p:spPr></p:pic></p:spTree></p:cSld></p:sld>",
+      "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"F1F5F9\"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Text 2\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"571500\"/><a:ext cx=\"7874000\" cy=\"889000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"3200\"><a:solidFill><a:srgbClr val=\"142F55\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t>Second slide</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Text 3\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"1651000\"/><a:ext cx=\"7747000\" cy=\"762000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"2000\"><a:solidFill><a:srgbClr val=\"142F55\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t>Search, zoom and page navigation</a:t></a:r></a:p></p:txBody></p:sp><p:pic><p:nvPicPr><p:cNvPr id=\"5\" name=\"Synthetic checkerboard\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"image\"/><a:srcRect l=\"10000\" r=\"10000\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"4635500\" y=\"2857500\"/><a:ext cx=\"3810000\" cy=\"1397000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"55B6A4\"/></a:solidFill></a:ln></p:spPr></p:pic>" +
+      slide2_extra +
+      "</p:spTree></p:cSld></p:sld>",
     ),
   )
   archive.insert(
@@ -76,4 +79,53 @@ test "PowerPoint slides retain text, page boundaries and independent clips" {
     document.surface_html.contains(@xlsx2html.escape_html(document.warning)),
   )
   assert_eq(original, pptx_fixture())
+}
+
+///|
+test "PowerPoint slides render around unsupported shapes and list them" {
+  let table = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"7\" name=\"Table 7\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"571500\" y=\"2857500\"/><a:ext cx=\"3429000\" cy=\"1206500\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl/></a:graphicData></a:graphic></p:graphicFrame>"
+  let capitals = "<p:sp><p:nvSpPr><p:cNvPr id=\"8\" name=\"Text 8\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"4318000\"/><a:ext cx=\"7747000\" cy=\"508000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1800\" cap=\"all\"><a:latin typeface=\"Arial\"/></a:rPr><a:t>Kept in capitals</a:t></a:r></a:p></p:txBody></p:sp>"
+  let result = render_document(
+    "slides.pptx",
+    "/demo/slides.pptx",
+    pptx_fixture(slide2_extra=table + capitals),
+  )
+  guard result is Ok(document) else {
+    fail("an unsupported shape must not fail the whole deck")
+  }
+  assert_eq(document.item_count, 2)
+  assert_true(document.surface_html.contains("Second slide"))
+  assert_true(document.surface_html.contains("Kept in capitals"))
+  let omitted = "slide 2, omitted: unimplemented table in /ppt/slides/slide2.xml, object 7"
+  let approximated = "slide 2, approximated: capitalisation transform in /ppt/slides/slide2.xml"
+  for limitation in [omitted, approximated] {
+    assert_true(
+      document.surface_html.contains(
+        "<li>" + @xlsx2html.escape_html(limitation) + " (1)</li>",
+      ),
+    )
+    assert_true(
+      document.surface_html.contains("\"feature\":\"" + limitation + "\""),
+    )
+  }
+  assert_true(document.surface_html.contains("\"complete\":false"))
+  assert_true(
+    document.warning.has_prefix(
+      "Preview limitation: " +
+      omitted +
+      " (additional limitations listed in the preview). ",
+    ),
+  )
+  assert_true(document.warning.contains("Font substitutions: "))
+}
+
+///|
+test "PowerPoint slides without unsupported shapes show no limitations" {
+  guard render_document("slides.pptx", "/demo/slides.pptx", pptx_fixture())
+    is Ok(document) else {
+    fail("could not render synthetic slides")
+  }
+  assert_false(document.surface_html.contains("office-render-warning"))
+  assert_false(document.surface_html.contains("office-render-diagnostics"))
+  assert_false(document.warning.contains("Preview limitation"))
 }

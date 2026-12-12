@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Render PowerPoint decks around shapes office.mbt cannot draw exactly
+  (pagelayout 0.9.0 `skip_unsupported`): approximated and omitted shapes are
+  listed per slide in the same limitations panel and `warning` summary as Word,
+  instead of failing the whole deck. Missing fonts still fail the preview.
+- Require `moonbitlang/docx2html` 0.8.1 and `moonbitlang/x` 0.5.10, the
+  versions pagelayout 0.9.0 already resolves.
+
 ## 0.3.1
 
 - Replace deprecated `moonbit-community/flate` with MoonBit's standard-library ZIP APIs.

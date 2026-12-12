@@ -22,8 +22,11 @@ and verification workflow.
 
 The viewer supports zoom and search. PPTX previews include slide thumbnails,
 fit to width and selectable text. Embedded fonts are measured and drawn from the
-same bytes; explicit replacement warnings identify unavailable fonts. Recognized
-unsupported drawing features produce an error rather than an incomplete slide.
+same bytes; explicit replacement warnings identify unavailable fonts. Drawing
+features the layout engine cannot reproduce exactly are approximated, and ones
+it cannot draw (such as tables, charts and SmartArt) are left out; both are
+listed per slide in the limitations banner. Missing fonts or glyphs and invalid
+packages still fail the preview.
 PowerPoint comments and logical text selectors are not projected.
 PDF previews also provide page navigation,
 fit to width, rotation, and password prompts. Files are read locally in the
@@ -140,7 +143,7 @@ native backend. The intended OpenSeek integration mounts this same JS/Rabbita
 surface inside the desktop frontend; it does not open a second webpage or
 iframe.
 
-Word surfaces include a visible limitations banner and inert
+Word and PowerPoint surfaces include a visible limitations banner and inert
 `office.render.diagnostics.v1` JSON when the layout reader reports unsupported
 content. Warning coverage depends on the installed `pagelayout` release; an
 empty warning list does not certify complete OOXML rendering. Floating drawings,
