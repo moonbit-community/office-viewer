@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - Render PowerPoint decks around shapes office.mbt cannot draw exactly
   (pagelayout 0.9.0 `skip_unsupported`): approximated and omitted shapes are
