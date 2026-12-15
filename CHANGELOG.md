@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3
+
+- Upgrade `moonbitlang/pagelayout` to `0.9.1`: PowerPoint previews now render
+  connectors (`<p:cxnSp>`), common preset shapes (`roundRect`, `ellipse`,
+  `triangle`, `rtTriangle`, `diamond`, `line`), `<a:custGeom>` paths, and
+  cross-font bundled symbol fallbacks, and approximate unmapped individual
+  glyphs in preview mode instead of failing the deck.
+
 ## 0.3.2
 
 - Render PowerPoint decks around shapes office.mbt cannot draw exactly

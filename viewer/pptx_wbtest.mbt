@@ -129,3 +129,25 @@ test "PowerPoint slides without unsupported shapes show no limitations" {
   assert_false(document.surface_html.contains("office-render-diagnostics"))
   assert_false(document.warning.contains("Preview limitation"))
 }
+
+///|
+test "PowerPoint slides render connectors, rounded cards, bundled symbols and approximate unmapped glyphs" {
+  let connector = "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"10\" name=\"Divider\"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"2540000\"/><a:ext cx=\"7747000\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"EC4899\"/></a:solidFill></a:ln></p:spPr></p:cxnSp>"
+  let card = "<p:sp><p:nvSpPr><p:cNvPr id=\"11\" name=\"Card\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"2857500\"/><a:ext cx=\"3429000\" cy=\"1016000\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 15000\"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"162033\"/></a:solidFill></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1600\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:latin typeface=\"Carlito\"/></a:rPr><a:t>✓ Fast ⇒ ⚡︎</a:t></a:r></a:p></p:txBody></p:sp>"
+  guard render_document(
+      "typst-slide.pptx",
+      "/demo/typst-slide.pptx",
+      pptx_fixture(slide2_extra=connector + card),
+    )
+    is Ok(document) else {
+    fail(
+      "connectors, rounded shapes and unmapped glyphs must render in preview mode",
+    )
+  }
+  assert_eq(document.item_count, 2)
+  assert_true(document.surface_html.contains("✓"))
+  assert_true(document.surface_html.contains("⇒"))
+  assert_true(document.surface_html.contains("⚡"))
+  assert_false(document.surface_html.contains("\u{FE0E}"))
+  assert_true(document.surface_html.contains("missing glyph U+26a1"))
+}
