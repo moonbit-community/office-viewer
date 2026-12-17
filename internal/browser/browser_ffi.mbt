@@ -189,3 +189,46 @@ extern "js" fn svg_screen_matrix(
 
 ///|
 extern "js" fn display_pixel_ratio() -> Double = "() => window.devicePixelRatio || 1"
+
+///|
+extern "js" fn event_pointer_type(event : @dom.Event) -> String = "e => typeof e.pointerType === 'string' ? e.pointerType : ''"
+
+///|
+extern "js" fn event_pointer_id(event : @dom.Event) -> Int32 = "e => typeof e.pointerId === 'number' ? e.pointerId : -1"
+
+///|
+extern "js" fn touch_event_count(event : @dom.Event) -> Int32 = "e => e.touches ? e.touches.length : 0"
+
+///|
+extern "js" fn touch_pair_metrics(
+  event : @dom.Event,
+) -> @js.Nullable[FixedArray[Double]] =
+  #| e => {
+  #|   if (!e.touches || e.touches.length !== 2) return null;
+  #|   const a = e.touches[0], b = e.touches[1];
+  #|   return [
+  #|     Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+  #|     (a.clientX + b.clientX) / 2,
+  #|     (a.clientY + b.clientY) / 2,
+  #|   ];
+  #| }
+
+///|
+extern "js" fn scroll_tab_into_view(node : @dom.Element) =
+  #| node => {
+  #|   for (let scroller = node.parentElement; scroller; scroller = scroller.parentElement) {
+  #|     const overflowX = getComputedStyle(scroller).overflowX;
+  #|     if ((overflowX === 'auto' || overflowX === 'scroll') && scroller.scrollWidth > scroller.clientWidth) {
+  #|       const box = scroller.getBoundingClientRect();
+  #|       const tab = node.getBoundingClientRect();
+  #|       if (tab.width <= 0 || box.width <= 0) return;
+  #|       if (tab.left < box.left) {
+  #|         scroller.scrollLeft += tab.left - box.left;
+  #|       } else if (tab.right > box.right) {
+  #|         scroller.scrollLeft += tab.right - box.right;
+  #|       }
+  #|       return;
+  #|     }
+  #|     if (scroller.classList?.contains('excel-workspace')) break;
+  #|   }
+  #| }

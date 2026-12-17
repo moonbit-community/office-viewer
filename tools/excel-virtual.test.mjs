@@ -176,3 +176,101 @@ test('__officeSearchExcel counts and navigates virtual matches across rows and c
   await frame(page);
   assert.equal(await page.locator('td.office-search-current').count(),0);
 });
+
+test('virtual note markers emit no literal text, cross-boundary merge copy stays sorted, and empty cells emit canonical selection',async t=>{
+  const page=await setup(t);
+  await page.evaluate(()=>{
+    const annotations=JSON.parse(document.querySelector('.office-annotations-metadata').textContent);
+    const item=annotations.items.find(item=>item.anchor.cell==='IW1200');
+    officeTest.focus('document',JSON.stringify(item));
+  });
+  await frame(page);
+  const marker=page.locator('td[data-cell="IW1200"] .office-note-marker');
+  assert.equal(await marker.count(),1);
+  assert.equal(await marker.textContent(),'');
+  assert.equal(await page.locator('td[data-cell="IW1200"]').textContent(),'BEYOND_256');
+  // Select an empty cell and verify a canonical empty selection entry is emitted.
+  await search(page,'START');
+  await drag(page,'C1','C1');
+  const emptySel=await page.evaluate(()=>events.at(-1));
+  assert.equal(emptySel.range,'C1');
+  assert.deepEqual(emptySel.cells,[{address:'C1',row:1,column:3,text:''}]);
+  // Re-install with unsorted records and a merge A2:B3, then select starting inside the merge at C3..B2 (anchor outside top-left).
+  await page.evaluate(()=>{
+    const content=document.createElement('template');content.innerHTML=window.html;
+    const metadata=content.content.querySelector('.office-virtual-workbook');
+    const model=JSON.parse(metadata.textContent);
+    model.sheets.Sparse.merges=[[2,1,3,2]];
+    model.sheets.Sparse.cells=[
+      [3,3,'TAIL',0,'',false],
+      [2,1,'SPAN_TOP_LEFT',0,'',false],
+      [1,2,'HIT_EARLY',0,'',false],
+      [1,1,'START',0,'',false],
+    ];
+    metadata.textContent=JSON.stringify(model);
+    officeTest.install('document','excel','/docs/sorted.xlsx',content.innerHTML,v=>events.push(JSON.parse(v)),()=>{});
+    officeTest.freeze('document');
+  });
+  await frame(page);
+  // Search matches must be sorted by (row, col) regardless of JSON record order.
+  const firstHit=await page.evaluate(()=>document.getElementById('document').__officeSearchExcel('T',0,false));
+  assert.ok(firstHit.total>=3);
+  await frame(page);
+  assert.equal(await page.locator('td.office-search-current').getAttribute('data-cell'),'A1');
+  // Drag across B1..C3 so merge A2:B3 starts strictly left of the selection bounds (B1:C3).
+  await drag(page,'B1','C3');
+  const crossMergedSel=await page.evaluate(()=>events.at(-1));
+  assert.equal(crossMergedSel.range,'B1:C3');
+  assert.deepEqual(crossMergedSel.cells.map(c=>c.address),['B1','A2','C3']);
+  assert.equal(crossMergedSel.cells[1].text,'SPAN_TOP_LEFT');
+});
+
+test('virtual Excel fit-width stays readable, touch scrolling preserves selection, and disposal clears active sheet',async t=>{
+  const page=await setup(t);
+  await page.evaluate(()=>{
+    window.zooms=[];
+    officeTest.fit('document','excel',true,z=>zooms.push(z));
+  });
+  await frame(page);
+  const fitted=await page.evaluate(()=>zooms.at(-1));
+  assert.ok(fitted>=50 && fitted<=100,`virtual Excel fit-width should stay >= 50%, got ${fitted}`);
+  // Select A1 via mouse, then simulate a touch drag (scroll) — must not preventDefault or wipe selection.
+  await drag(page,'A1','A1');
+  const beforeCount=await page.evaluate(()=>events.length);
+  const touchResult=await page.evaluate(()=>{
+    const cell=document.querySelector('td[data-cell="A1"]');
+    const down=new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:11,clientX:100,clientY:100});
+    cell.dispatchEvent(down);
+    window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:11,clientX:100,clientY:140}));
+    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:11,clientX:100,clientY:140}));
+    return {defaultPrevented:down.defaultPrevented,selectedCount:document.querySelectorAll('td.office-cell-selected').length};
+  });
+  assert.equal(touchResult.defaultPrevented,false);
+  assert.equal(touchResult.selectedCount,1);
+  assert.equal(await page.evaluate(()=>events.length),beforeCount);
+  // A clean touch tap (no movement) selects the tapped cell.
+  await page.evaluate(()=>{
+    const cell=document.querySelector('td[data-cell="B1"]');
+    cell.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,clientX:120,clientY:100}));
+    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,clientX:120,clientY:100}));
+  });
+  assert.equal(await page.evaluate(()=>events.at(-1).range),'B1');
+  // Switch to Other sheet; same-file reinstall preserves active sheet, whereas switching files or disposing resets it.
+  await page.getByRole('tab',{name:'Other',exact:true}).click();
+  await frame(page);
+  assert.equal(await page.locator('#document').getAttribute('data-office-active-sheet'),'Other');
+  await page.evaluate(()=>{
+    officeTest.install('document','excel','/docs/large.xlsx',window.html,v=>events.push(JSON.parse(v)),()=>{});
+    officeTest.freeze('document');
+  });
+  await frame(page);
+  assert.equal(await page.locator('#document').getAttribute('data-office-active-sheet'),'Other');
+  await page.evaluate(()=>{
+    officeTest.install('document','excel','/docs/another.xlsx',window.html,v=>events.push(JSON.parse(v)),()=>{});
+    officeTest.freeze('document');
+  });
+  await frame(page);
+  assert.equal(await page.locator('#document').getAttribute('data-office-active-sheet'),'Sparse');
+  await page.evaluate(()=>officeTest.dispose('document'));
+  assert.equal(await page.locator('#document').getAttribute('data-office-active-sheet'),null);
+});

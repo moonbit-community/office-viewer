@@ -5,7 +5,13 @@ const PARALLEL_RENDERS = 2;
 let svgSequence = 0;
 
 function wordPreview(svg) {
+  if (!svg) throw new Error("Missing page SVG");
   const clone = svg.cloneNode(true);
+  // Strip duplicated @font-face style blocks; deck-level rules in the host
+  // document already apply to every cloned thumbnail SVG.
+  for (const style of [...clone.querySelectorAll("style")]) {
+    if (style.textContent.includes("@font-face")) style.remove();
+  }
   const box = svg.viewBox.baseVal;
   const width = box.width || Number.parseFloat(svg.getAttribute("width")) || 595;
   const height = box.height || Number.parseFloat(svg.getAttribute("height")) || 842;
@@ -21,7 +27,9 @@ function wordPreview(svg) {
     const family = texts[index].getAttribute("font-family") || "";
     if (!families.has(family)) families.set(family, getComputedStyle(texts[index]).fontFamily);
     text.style.fontFamily = families.get(family);
-    text.classList.remove("office-search-hit");
+  }
+  for (const marked of clone.querySelectorAll(".office-search-hit, .office-search-current, .office-annotation-focus, .office-has-annotation")) {
+    marked.classList.remove("office-search-hit", "office-search-current", "office-annotation-focus", "office-has-annotation");
   }
   // SVG definitions must not collide with the live page or another thumbnail.
   const ids = new Map(), prefix = `office-thumbnail-${++svgSequence}-`;
@@ -104,7 +112,7 @@ class PageThumbnails {
       this.entries[page - 1]?.button.focus({ preventScroll: true });
       this.navigate(page);
     }, { signal });
-    this.scroller.addEventListener("scroll", () => this.schedulePosition(), { passive: true, signal });
+    this.scroller?.addEventListener("scroll", () => this.schedulePosition(), { passive: true, signal });
     this.resize.observe(this.host);
     this.labels.observe(this.target, { attributes: true, attributeFilter: ["data-page-label", "data-unavailable-label"] });
     this.session?.bus.on("pagechanging", this.onPdfPage);

@@ -164,11 +164,31 @@ fn viewer_chart_ref_parts(reference : String) -> (String, String)? {
 }
 
 ///|
-fn viewer_range_cells(reference : String) -> (String, Array[String])? {
+const MAX_VIEWER_CHART_POINTS : Int32 = 256
+
+///|
+fn viewer_range_cells(
+  reference : String,
+  limit~ : Int32 = MAX_VIEWER_CHART_POINTS,
+) -> (String, Array[String])? {
   guard viewer_chart_ref_parts(reference) is Some((sheet, range)) else {
     return None
   }
-  let cells = @inspect.parse_range(range).cells() catch { _ => [] }
+  let parsed = @inspect.parse_range_unbounded(range) catch {
+    _ => return Some((sheet, []))
+  }
+  let cells : Array[String] = []
+  for row in parsed.row_lo..<=parsed.row_hi {
+    for col in parsed.col_lo..<=parsed.col_hi {
+      if cells.length() >= limit {
+        return Some((sheet, cells))
+      }
+      let cell = @mbtexcel.coordinates_to_cell_name(col, row) catch {
+        _ => continue
+      }
+      cells.push(cell)
+    }
+  }
   Some((sheet, cells))
 }
 
@@ -214,7 +234,7 @@ fn viewer_series_name(
   workbook : @xlsx.Workbook,
   reference : String,
 ) -> String raise {
-  match viewer_range_cells(reference) {
+  match viewer_range_cells(reference, limit=1) {
     Some((sheet, cells)) =>
       match cells.get(0) {
         Some(cell) => {
@@ -241,13 +261,14 @@ fn viewer_chart_series(
   let series : Array[ViewerChartSeries] = []
   for index, meta in metas {
     guard meta.values is Some(values_reference) else { continue }
-    guard viewer_range_cells(values_reference) is Some((sheet, cells)) else {
+    guard viewer_range_cells(values_reference, limit=MAX_VIEWER_CHART_POINTS)
+      is Some((sheet, cells)) else {
       continue
     }
     let values : Array[Double] = []
     let present : Array[Bool] = []
     for cell in cells {
-      if values.length() >= 256 {
+      if values.length() >= MAX_VIEWER_CHART_POINTS {
         break
       }
       match viewer_cell_number(workbook, sheet, cell) {
@@ -263,11 +284,21 @@ fn viewer_chart_series(
     }
     let categories = match meta.categories {
       Some(categories_reference) =>
-        match viewer_range_cells(categories_reference) {
-          Some((category_sheet, category_cells)) =>
-            category_cells.map(cell => {
-              viewer_cell_label(workbook, category_sheet, cell)
-            })
+        match
+          viewer_range_cells(
+            categories_reference,
+            limit=MAX_VIEWER_CHART_POINTS,
+          ) {
+          Some((category_sheet, category_cells)) => {
+            let labels : Array[String] = []
+            for cell in category_cells {
+              if labels.length() >= MAX_VIEWER_CHART_POINTS {
+                break
+              }
+              labels.push(viewer_cell_label(workbook, category_sheet, cell))
+            }
+            labels
+          }
           None => []
         }
       None => []

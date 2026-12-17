@@ -13,6 +13,9 @@ fn virtual_excel_model(workbook : @xlsx.Workbook) -> Json raise {
   }
   normalize_formula_values_for_preview(workbook)
   let styles : Map[String, Json] = Map([])
+  styles["0"] = Json::string(
+    @xlsx2html.style_css(workbook.get_style(0), workbook~),
+  )
   let sheets : Map[String, Json] = Map([])
   for sheet in workbook.sheets() {
     let name = sheet.name()
@@ -26,9 +29,10 @@ fn virtual_excel_model(workbook : @xlsx.Workbook) -> Json raise {
     let cells : Array[Json] = []
     for cell in sheet.cells {
       let style_id = sheet.effective_style_id_rc(cell.row, cell.col)
-      if !styles.contains(style_id.to_string()) {
-        styles[style_id.to_string()] = Json::string(
-          @xlsx2html.style_css(workbook.get_style(style_id)),
+      let style_key = style_id.to_string()
+      if !styles.contains(style_key) {
+        styles[style_key] = Json::string(
+          @xlsx2html.style_css(workbook.get_style(style_id), workbook~),
         )
       }
       let formula = formulas.get((name, cell.reference)).unwrap_or("")
@@ -56,9 +60,14 @@ fn virtual_excel_model(workbook : @xlsx.Workbook) -> Json raise {
     let row_dimensions : Array[Json] = []
     for (row, dimension) in sheet.materialized_row_dimensions() {
       let id = dimension.style_id.unwrap_or(-1)
-      styles[id.to_string()] = Json::string(
-        @xlsx2html.style_css(workbook.get_style(Int32::max(0, id))),
-      )
+      if id >= 0 {
+        let key = id.to_string()
+        if !styles.contains(key) {
+          styles[key] = Json::string(
+            @xlsx2html.style_css(workbook.get_style(id), workbook~),
+          )
+        }
+      }
       row_dimensions.push(
         Json::array([
           json_number(row),
@@ -72,9 +81,14 @@ fn virtual_excel_model(workbook : @xlsx.Workbook) -> Json raise {
     let column_dimensions : Array[Json] = []
     for (column, dimension) in sheet.materialized_col_dimensions() {
       let id = dimension.style_id.unwrap_or(-1)
-      styles[id.to_string()] = Json::string(
-        @xlsx2html.style_css(workbook.get_style(Int32::max(0, id))),
-      )
+      if id >= 0 {
+        let key = id.to_string()
+        if !styles.contains(key) {
+          styles[key] = Json::string(
+            @xlsx2html.style_css(workbook.get_style(id), workbook~),
+          )
+        }
+      }
       column_dimensions.push(
         Json::array([
           json_number(column),
@@ -93,9 +107,15 @@ fn virtual_excel_model(workbook : @xlsx.Workbook) -> Json raise {
       "merges": Json::array(merges),
       "row_dimensions": Json::array(row_dimensions),
       "column_dimensions": Json::array(column_dimensions),
-      "freeze_rows": json_number(if panes.freeze { panes.y_split } else { 0 }),
+      "freeze_rows": json_number(
+        if panes.freeze && panes.y_split > 0 {
+          panes.y_split
+        } else {
+          0
+        },
+      ),
       "freeze_columns": json_number(
-        if panes.freeze {
+        if panes.freeze && panes.x_split > 0 {
           panes.x_split
         } else {
           0

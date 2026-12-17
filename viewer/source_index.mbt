@@ -369,15 +369,15 @@ fn decorate_svg_text(
   let mut cursor = 0
   let mut metadata_index = 0
   while cursor < svg.length() {
-    let tail = source_slice(svg, cursor, svg.length())
+    let tail = svg[cursor:]
     match tail.find("<text ") {
       None => {
-        output.write_string(tail)
+        output.write_view(tail)
         cursor = svg.length()
       }
       Some(relative) => {
-        let start = cursor + relative
-        output.write_string(source_slice(svg, cursor, start + 6))
+        let end = cursor + relative + 6
+        output.write_view(svg[cursor:end])
         match metadata.get(metadata_index) {
           Some(Some(source)) => {
             output.write_string(source_fragment_attrs(source, context_only~))
@@ -386,7 +386,7 @@ fn decorate_svg_text(
           _ => ()
         }
         metadata_index += 1
-        cursor = start + 6
+        cursor = end
       }
     }
   }

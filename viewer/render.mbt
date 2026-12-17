@@ -138,42 +138,56 @@ fn excel_formula_metadata(
 }
 
 ///|
-fn excel_parse_double_opt(text : String) -> Double? {
-  let number = @string.parse_double(text) catch { _ => return None }
-  Some(number)
-}
-
-///|
-/// Convert formula results that arrived through the string-only formula
-/// writer API back into typed numeric cells for the preview workbook. The
-/// reader keeps the original workbook untouched by callers because the
-/// caller can produce this workbook solely for rendering. Keeping the
-/// metadata pass before this function means the browser still receives the
-/// formula source after `set_cell_value` removes the formula from the visual
-/// copy.
+/// Convert numeric formula results back into typed numeric cells for the
+/// preview workbook so number formats and charts receive typed numbers.
+/// Formulas that semantically evaluate to text (such as `TEXT(...)` or
+/// `LEFT(...)`) stay strings to preserve leading zeros and >15-digit IDs.
+/// Evaluation runs across the entire workbook before any in-place mutation so
+/// shared-formula followers never lose their master before evaluating.
 fn normalize_formula_values_for_preview(
   workbook : @xlsx.Workbook,
 ) -> Unit raise {
+  let updates : Array[(String, String, Double, Bool, UInt32?)] = []
+  let kept_shared_masters : Map[(String, UInt32), Bool] = Map([])
   for name in workbook.get_sheet_list() {
     match workbook.sheet(name) {
       Some(worksheet) =>
-        for reference in worksheet.formula_refs() {
-          match workbook.calc_cell_typed(name, reference) {
-            Some(@xlsx.Numeric(number)) =>
-              worksheet.set_cell_value(reference, @xlsx.Numeric(number))
-            Some(@xlsx.String(text)) =>
-              // A few producers serialize a numeric cached result as a text
-              // value. Only coerce an unambiguous finite number; formulas
-              // whose semantic result is text remain text.
-              match excel_parse_double_opt(text) {
-                Some(number) if !number.is_nan() && !number.is_inf() =>
-                  worksheet.set_cell_value(reference, @xlsx.Numeric(number))
-                _ => ()
+        for cell in worksheet.cells {
+          guard cell.formula is Some(formula) else { continue }
+          let is_shared = cell.formula_type is Some(@xlsx.Shared)
+          let is_shared_master = is_shared && formula != ""
+          let evaluated = workbook.calc_cell_typed(name, cell.reference) catch {
+            _ => None
+          }
+          match evaluated {
+            Some(@xlsx.Numeric(number)) if !number.is_nan() && !number.is_inf() =>
+              updates.push(
+                (
+                  name,
+                  cell.reference,
+                  number,
+                  is_shared_master,
+                  cell.formula_shared_index,
+                ),
+              )
+            _ =>
+              if is_shared && cell.formula_shared_index is Some(si) {
+                kept_shared_masters[(name, si)] = true
               }
-            _ => ()
           }
         }
       None => ()
+    }
+  }
+  for update in updates {
+    let (name, reference, number, is_shared_master, shared_index) = update
+    if is_shared_master &&
+      shared_index is Some(si) &&
+      kept_shared_masters.contains((name, si)) {
+      continue
+    }
+    if workbook.sheet(name) is Some(worksheet) {
+      worksheet.set_cell_value(reference, @xlsx.Numeric(number))
     }
   }
 }
@@ -253,26 +267,45 @@ fn excel_object_metadata(workbook : @xlsx.Workbook) -> String raise {
 }
 
 ///|
-/// Replace one upstream unsupported-chart placeholder. Keeping this small
-/// post-processing step lets ordinary charts continue to use xlsx2html while
-/// the viewer supplies the extra composite-chart behavior it needs.
+/// Replace one upstream unsupported-chart placeholder inside the owning
+/// worksheet section. Scoping to `<section data-sheet="...">` prevents a chart
+/// on a later sheet from overwriting an identically anchored placeholder on an
+/// earlier sheet.
 fn replace_chart_placeholder(
   document : String,
+  sheet_name : String,
   anchor : String,
   replacement : String,
 ) -> String {
+  let section_marker = "<section data-sheet=\"" +
+    @xlsx2html.escape_html_attribute(sheet_name) +
+    "\""
+  guard document.find(section_marker) is Some(section_start) else {
+    return document
+  }
+  let attrs_start = section_start + section_marker.length()
+  guard document[attrs_start:].find(">") is Some(tag_end) else {
+    return document
+  }
+  let body_start = attrs_start + tag_end + 1
+  guard document[body_start:].find("</section>") is Some(section_len) else {
+    return document
+  }
+  let section_body = document[body_start:body_start + section_len]
   let marker = "<figure class=\"chart-placeholder\" data-anchor=\"" +
     @xlsx2html.escape_html_attribute(anchor) +
     "\">"
-  match document.find(marker) {
-    Some(start) =>
-      match document[start:].find("</figure>") {
+  match section_body.find(marker) {
+    Some(relative_start) => {
+      let start = body_start + relative_start
+      match section_body[relative_start:].find("</figure>") {
         Some(end_offset) => {
           let end = start + end_offset + "</figure>".length()
           document[0:start].to_owned() + replacement + document[end:].to_owned()
         }
         None => document
       }
+    }
     None => document
   }
 }
@@ -293,6 +326,7 @@ fn render_excel_document(
     calc=true,
   )
   for worksheet in workbook.sheets() {
+    let sheet_name = worksheet.name()
     for chart in worksheet.charts() {
       let kinds = @inspect.chart_kinds(chart.xml)
       // xlsx2html already draws single bar/line/pie charts. Composite plots
@@ -303,6 +337,7 @@ fn render_excel_document(
           Some(figure) =>
             rendered = replace_chart_placeholder(
               rendered,
+              sheet_name,
               chart.reference,
               figure,
             )
@@ -332,6 +367,121 @@ fn word_surface(pages : Array[String]) -> String {
 }
 
 ///|
+fn bytes_contains_pattern(haystack : Bytes, needle : Bytes) -> Bool {
+  let hlen = haystack.length()
+  let nlen = needle.length()
+  if nlen == 0 || hlen < nlen {
+    return false
+  }
+  let first = needle[0]
+  let limit = hlen - nlen
+  for i in 0..<=limit {
+    if haystack[i] != first {
+      continue
+    }
+    let mut matched = true
+    for j in 1..<nlen {
+      if haystack[i + j] != needle[j] {
+        matched = false
+        break
+      }
+    }
+    if matched {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Detect password-protected OOXML packages wrapped in an OLE2/CFBF container
+/// (`EncryptionInfo` / `EncryptedPackage` UTF-16LE directory entries).
+fn is_encrypted_ooxml(bytes : Bytes) -> Bool {
+  if bytes.length() < 8 {
+    return false
+  }
+  let is_cfbf = bytes[0] == b'\xD0' &&
+    bytes[1] == b'\xCF' &&
+    bytes[2] == b'\x11' &&
+    bytes[3] == b'\xE0' &&
+    bytes[4] == b'\xA1' &&
+    bytes[5] == b'\xB1' &&
+    bytes[6] == b'\x1A' &&
+    bytes[7] == b'\xE1'
+  if !is_cfbf {
+    return false
+  }
+  // UTF-16LE "EncryptedPackage" and "EncryptionInfo"
+  let encrypted_package = b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"
+  let encryption_info = b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00i\x00o\x00n\x00I\x00n\x00f\x00o\x00"
+  bytes_contains_pattern(bytes, encrypted_package) ||
+  bytes_contains_pattern(bytes, encryption_info)
+}
+
+///|
+/// Hoist embedded `@font-face` `<style>` blocks out of individual PPTX slide
+/// SVGs so each embedded font payload is emitted only once per deck rather
+/// than repeated on every slide and cloned into every thumbnail.
+fn extract_pptx_font_face_styles(
+  svg : String,
+  seen : Map[String, Bool],
+  collected : Array[String],
+) -> String {
+  let output = StringBuilder()
+  let mut cursor = 0
+  let mut stripped = false
+  while cursor < svg.length() {
+    let tail = svg[cursor:]
+    match tail.find("<style>") {
+      None => {
+        if !stripped {
+          return svg
+        }
+        output.write_view(tail)
+        cursor = svg.length()
+      }
+      Some(rel_open) => {
+        let open_pos = cursor + rel_open
+        let content_start = open_pos + 7
+        match svg[content_start:].find("</style>") {
+          None => {
+            if !stripped {
+              return svg
+            }
+            output.write_view(tail)
+            cursor = svg.length()
+          }
+          Some(rel_close) => {
+            let close_pos = content_start + rel_close
+            let after_close = close_pos + 8
+            let inner = svg[content_start:close_pos].trim().to_owned()
+            if inner.has_prefix("@font-face{") &&
+              !inner.contains("<") &&
+              !inner.to_lower().contains("</style") {
+              stripped = true
+              output.write_view(svg[cursor:open_pos])
+              if !seen.contains(inner) {
+                seen[inner] = true
+                collected.push(inner)
+              }
+              cursor = if after_close < svg.length() && svg[after_close] == '\n' {
+                after_close + 1
+              } else {
+                after_close
+              }
+            } else {
+              output.write_view(svg[cursor:after_close])
+              cursor = after_close
+            }
+          }
+        }
+      }
+    }
+  }
+  output.to_string()
+}
+
+///|
 /// Render one Office package with the same layout engines used by the
 /// standalone demo. This function has no browser or OpenSeek state, so an
 /// embedded JS frontend can call it after its native host supplies bytes.
@@ -351,6 +501,11 @@ pub fn render_document(
     Some(kind) => kind
     None =>
       return Err("Only .docx, .xlsx, .pptx, and .pdf files are supported.")
+  }
+  if kind != Pdf && is_encrypted_ooxml(bytes) {
+    return Err(
+      "EncryptedDocument: This document is password-protected and cannot be previewed.",
+    )
   }
   try {
     match kind {
@@ -523,15 +678,36 @@ pub fn render_document(
           output.write_string("</details>")
         }
         output.write_string("<div class=\"word-pages pptx-pages\">")
+        let seen_fonts : Map[String, Bool] = Map([])
+        let font_rules : Array[String] = []
+        let slide_svgs : Array[String] = []
+        for index in 0..<layout.slide_parts.length() {
+          let raw_svg = @svg.render_page(
+            layout.model,
+            index,
+            fonts=layout.fonts,
+          )
+          slide_svgs.push(
+            extract_pptx_font_face_styles(raw_svg, seen_fonts, font_rules),
+          )
+        }
+        if !font_rules.is_empty() {
+          // Keep the hoisted `<style>` inside an inert `<svg>` so HTML5 parses
+          // it in foreign-content DATA state (matching `@svg.render_page`) and
+          // decodes XML entities such as `&amp;` in embedded font family names.
+          output.write_string(
+            "<svg class=\"office-pptx-fonts\" aria-hidden=\"true\" width=\"0\" height=\"0\" style=\"position:absolute;width:0;height:0;overflow:hidden\"><style>",
+          )
+          output.write_string(font_rules.join("\n"))
+          output.write_string("</style></svg>")
+        }
         for index, part in layout.slide_parts {
           output.write_string(
             "<article class=\"word-page pptx-slide\" data-page=\"\{index + 1}\" data-slide-part=\"",
           )
           output.write_string(@xlsx2html.escape_html_attribute(part))
           output.write_string("\">")
-          output.write_string(
-            @svg.render_page(layout.model, index, fonts=layout.fonts),
-          )
+          output.write_string(slide_svgs[index])
           output.write_string("</article>")
         }
         output.write_string("</div>")
@@ -558,6 +734,20 @@ pub fn render_document(
         )
     }
   } catch {
-    error => Err(error.to_string())
+    error => {
+      let message = error.to_string()
+      let lower = message.to_lower()
+      let is_encryption_error = lower.contains("encrypted") ||
+        lower.contains("password-protected") ||
+        lower.contains("password required") ||
+        lower.contains("unsupported encryption") ||
+        lower.contains("wrong password") ||
+        lower.contains("incorrect password")
+      if !message.has_prefix("EncryptedDocument:") && is_encryption_error {
+        Err("EncryptedDocument: " + message)
+      } else {
+        Err(message)
+      }
+    }
   }
 }

@@ -349,3 +349,53 @@ test('presentation hairlines stay visible at zoom and device scale without alter
     await page.close();
   }
 });
+
+test('prepareFonts caches font loading and stroke observers across repeated calls, and malformed cells never panic', async t => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  t.after(async () => { await page.close(); assert.deepEqual(errors, []); });
+  await page.setContent(`<style>${styles}</style><div id="document" class="word-surface office-viewer-surface"></div>`);
+  await page.addScriptTag({ content: runtime });
+  const counts = await page.evaluate(async () => {
+    let fontLoads = 0;
+    const origLoad = document.fonts.load.bind(document.fonts);
+    document.fonts.load = (...args) => { fontLoads++; return origLoad(...args); };
+    window.officeTest.install('document', 'pptx', '/demo.pptx',
+      '<div class="word-pages pptx-pages"><article class="word-page pptx-slide"><svg width="720" height="405"><path d="M10 10L100 10" fill="none" stroke="#000" stroke-width="0.5"/></svg></article></div>',
+      () => {}, () => {});
+    window.officeTest.prepareFonts('document');
+    const firstCleanup = document.getElementById('document').__officeViewerStrokesCleanup;
+    window.officeTest.prepareFonts('document');
+    window.officeTest.prepareFonts('document');
+    const secondCleanup = document.getElementById('document').__officeViewerStrokesCleanup;
+    await document.fonts.ready;
+    window.officeTest.prepareFonts('document');
+    return { fontLoads, sameCleanup: firstCleanup === secondCleanup };
+  });
+  assert.equal(counts.fontLoads, 17);
+  assert.equal(counts.sameCleanup, true);
+  // Malformed Excel cell missing data-row/data-col must not throw on pointerdown.
+  await page.evaluate(() => {
+    window.officeTest.install('document', 'excel', '/bad.xlsx',
+      '<div class="sheet-document"><section data-sheet="S1"><table><tbody><tr><td data-cell="A1">Bad</td></tr></tbody></table></section></div>',
+      () => {}, () => {});
+    const td = document.querySelector('td[data-cell="A1"]');
+    td.removeAttribute('data-row');
+    td.removeAttribute('data-col');
+    td.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0 }));
+  });
+  // Off-screen Excel sheet tabs scroll horizontally into view when activated.
+  await page.evaluate(() => {
+    const sections = Array.from({ length: 12 }, (_, i) =>
+      `<section data-sheet="Sheet_${i + 1}"><table><tbody><tr><td>${i + 1}</td></tr></tbody></table></section>`
+    ).join('');
+    document.getElementById('document').style.width = '300px';
+    window.officeTest.install('document', 'excel', '/tabs.xlsx', `<div class="sheet-document">${sections}</div>`, () => {}, () => {});
+  });
+  const scrollBefore = await page.locator('.excel-sheet-tabs').evaluate(el => el.scrollLeft);
+  await page.locator('[data-excel-sheet-tab="Sheet_12"]').evaluate(el => el.click());
+  const scrollAfter = await page.locator('.excel-sheet-tabs').evaluate(el => el.scrollLeft);
+  assert.ok(scrollAfter > scrollBefore, `expected off-screen tab to scroll tab strip (${scrollBefore} -> ${scrollAfter})`);
+});
