@@ -143,11 +143,13 @@ fn is_formula_ident_char(ch : Char) -> Bool {
   (ch >= 'a' && ch <= 'z') ||
   (ch >= '0' && ch <= '9') ||
   ch == '_' ||
-  ch == '.'
+  ch == '.' ||
+  ch == '\\' ||
+  ch.to_int() >= 0x80
 }
 
 ///|
-fn formula_might_spill(formula : String) -> Bool {
+fn formula_might_spill(formula : String, defined_names : Set[String]) -> Bool {
   if formula.is_empty() {
     return false
   }
@@ -167,20 +169,41 @@ fn formula_might_spill(formula : String) -> Bool {
       return true
     }
   }
-  // A range operator `:` outside any function call (e.g. `A1:A3*2`) can also
-  // produce a dynamic array spill, while `SUM(A1:A10)` keeps `:` inside parens.
+  // A range operator `:` outside any function call (e.g. `A1:A3*2`) or a
+  // defined name whose target is a multi-cell range/expression can also spill.
+  let check_defined = !defined_names.is_empty()
   let mut func_depth = 0
   let mut in_string = false
   let mut prev_ident = false
+  let mut token = StringBuilder()
   let paren_is_func : Array[Bool] = []
   for ch in upper {
     if ch == '"' {
+      if check_defined && prev_ident {
+        if defined_names.contains(token.to_string()) {
+          return true
+        }
+        token = StringBuilder()
+      }
       in_string = !in_string
       prev_ident = false
       continue
     }
     if in_string {
       continue
+    }
+    if is_formula_ident_char(ch) {
+      if check_defined {
+        token.write_char(ch)
+      }
+      prev_ident = true
+      continue
+    }
+    if check_defined && prev_ident {
+      if defined_names.contains(token.to_string()) {
+        return true
+      }
+      token = StringBuilder()
     }
     if ch == '(' {
       paren_is_func.push(prev_ident)
@@ -196,8 +219,11 @@ fn formula_might_spill(formula : String) -> Bool {
     } else if ch == ':' && func_depth == 0 {
       return true
     } else {
-      prev_ident = is_formula_ident_char(ch)
+      prev_ident = false
     }
+  }
+  if check_defined && prev_ident && defined_names.contains(token.to_string()) {
+    return true
   }
   false
 }
@@ -207,12 +233,20 @@ fn formula_might_spill(formula : String) -> Bool {
 /// preview so number formats and charts receive typed numbers while text
 /// formulas (`TEXT(...)`, `LEFT(...)`) stay typed strings (preserving leading
 /// zeros and >15-digit IDs). Array/data-table formulas and dynamic-array spill
-/// anchors are preserved untouched so spilled cells keep their formula source.
+/// anchors are preserved untouched so spilled cells keep their formula source,
+/// and cells with authoritative Excel cached values are never overwritten with
+/// evaluator errors (such as `#NAME?` for unsupported functions).
 /// Evaluation runs across the entire workbook before any in-place mutation so
 /// shared-formula followers never lose their master before evaluating.
 fn normalize_formula_values_for_preview(
   workbook : @xlsx.Workbook,
 ) -> Unit raise {
+  let defined_names : Set[String] = Set([])
+  for dn in workbook.defined_names() {
+    if !dn.name.is_empty() {
+      defined_names.insert(dn.name.to_upper())
+    }
+  }
   let updates : Array[(String, String, @xlsx.CellValue, Bool, UInt32?)] = []
   let kept_shared_masters : Map[(String, UInt32), Bool] = Map([])
   for name in workbook.get_sheet_list() {
@@ -231,7 +265,7 @@ fn normalize_formula_values_for_preview(
           if !is_shared && cell.formula_ref is Some(_) {
             continue
           }
-          if !is_shared && formula_might_spill(formula) {
+          if !is_shared && formula_might_spill(formula, defined_names) {
             let spills_down = !present_cells.contains((cell.row + 1, cell.col)) &&
               (workbook.calc_cell_typed_rc(name, cell.row + 1, cell.col) catch {
                 _ => None
@@ -256,7 +290,16 @@ fn normalize_formula_values_for_preview(
               if is_shared && cell.formula_shared_index is Some(si) {
                 kept_shared_masters[(name, si)] = true
               }
-            Some(value) =>
+            Some(@xlsx.Error(_)) if cell.formula_value_present =>
+              if is_shared && cell.formula_shared_index is Some(si) {
+                kept_shared_masters[(name, si)] = true
+              }
+            Some(
+              @xlsx.Numeric(_)
+              | @xlsx.String(_)
+              | @xlsx.Bool(_)
+              | @xlsx.Error(_) as value,
+            ) =>
               updates.push(
                 (
                   name,

@@ -394,4 +394,48 @@ test "formula preview normalization preserves dynamic array spills and normalize
     }
     Err(message) => fail(message)
   }
+
+  // Unsupported Excel functions with authoritative cached <v> values must NOT
+  // be overwritten with #NAME?, and defined-name dynamic-array spills must stay intact.
+  let wb_cached = @mbtexcel.new_workbook()
+  ignore(wb_cached.add_sheet("Cached"))
+  let curr = wb_cached.new_style(
+    @xlsx.Style::excelize_custom_num_fmt("$#,##0.00"),
+  )
+  wb_cached.set_cell_int("Cached", "A1", 10)
+  wb_cached.set_cell_int("Cached", "A2", 20)
+  wb_cached.set_cell_formula_opts(
+    "Cached",
+    "B1",
+    "GETPIVOTDATA(\"Sales\",A1)",
+    value="1234.5",
+  )
+  wb_cached.set_cell_style("Cached", "B1", curr)
+  wb_cached.set_defined_name(
+    @xlsx.DefinedName::new("SalesRange", "Cached!$A$1:$A$2"),
+  )
+  wb_cached.set_cell_formula("Cached", "C1", "SalesRange")
+  let cached_bytes = @mbtexcel.write(wb_cached)
+  let wb_norm = @mbtexcel.read(cached_bytes.exact_view())
+  normalize_formula_values_for_preview(wb_norm)
+  guard wb_norm.sheet("Cached") is Some(cached_sheet) else {
+    fail("expected Cached sheet")
+  }
+  // B1 keeps its cached value ("1234.5") and original formula instead of being overwritten with #NAME?.
+  assert_true(
+    cached_sheet.get_cell_formula_info_rc(1, 2).bind(info => Some(info.formula)) ==
+    Some("GETPIVOTDATA(\"Sales\",A1)"),
+  )
+  assert_true(
+    cached_sheet.get_cell_value_raw("B1") is Some(@xlsx.Numeric(1234.5)) ||
+    cached_sheet.get_cell_value_raw("B1") is Some(@xlsx.String("1234.5")),
+  )
+  // C1 (=SalesRange) keeps its formula so C2 spills 20.
+  assert_true(
+    cached_sheet.get_cell_formula_info_rc(1, 3).bind(info => Some(info.formula)) ==
+    Some("SalesRange"),
+  )
+  assert_true(
+    wb_norm.calc_cell_typed("Cached", "C2") is Some(@xlsx.Numeric(20.0)),
+  )
 }
