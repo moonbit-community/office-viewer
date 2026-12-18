@@ -88,6 +88,9 @@ fn SurfaceRuntime::set_excel_sheet(
     rail.set_scroll_top(0.0)
   }
   self.schedule_layout()
+  if width_fits.get(self.id) is Some(fit) {
+    fit.schedule()
+  }
 }
 
 ///|

@@ -251,13 +251,33 @@ test('virtual Excel fit-width stays readable, touch scrolling preserves selectio
   // A clean touch tap (no movement) selects the tapped cell.
   await page.evaluate(()=>{
     const cell=document.querySelector('td[data-cell="B1"]');
-    cell.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,clientX:120,clientY:100}));
-    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,clientX:120,clientY:100}));
+    cell.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,isPrimary:true,clientX:120,clientY:100}));
+    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:12,isPrimary:true,clientX:120,clientY:100}));
   });
   assert.equal(await page.evaluate(()=>events.at(-1).range),'B1');
-  // Switch to Other sheet; same-file reinstall preserves active sheet, whereas switching files or disposing resets it.
+  // Orphaned touch pointerdown without pointerup must self-heal on blur and on next isPrimary pointerdown.
+  await page.evaluate(()=>{
+    const a1=document.querySelector('td[data-cell="A1"]');
+    a1.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:21,isPrimary:true,clientX:100,clientY:100}));
+    window.dispatchEvent(new Event('blur'));
+    const c1=document.querySelector('td[data-cell="C1"]');
+    c1.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:22,isPrimary:false,clientX:140,clientY:100}));
+    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:22,isPrimary:false,clientX:140,clientY:100}));
+  });
+  assert.equal(await page.evaluate(()=>events.at(-1).range),'C1');
+  await page.evaluate(()=>{
+    const a1=document.querySelector('td[data-cell="A1"]');
+    a1.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:23,isPrimary:true,clientX:100,clientY:100}));
+    // Never deliver pointerup for id 23; next gesture with isPrimary=true must clear stale map and select A1.
+    a1.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:24,isPrimary:true,clientX:100,clientY:100}));
+    window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:24,isPrimary:true,clientX:100,clientY:100}));
+  });
+  assert.equal(await page.evaluate(()=>events.at(-1).range),'A1');
+  // Switch to narrow Other sheet while fit-width is active: zoom must refit to 100%.
   await page.getByRole('tab',{name:'Other',exact:true}).click();
   await frame(page);
+  await frame(page);
+  assert.equal(await page.evaluate(()=>zooms.at(-1)),100);
   assert.equal(await page.locator('#document').getAttribute('data-office-active-sheet'),'Other');
   await page.evaluate(()=>{
     officeTest.install('document','excel','/docs/large.xlsx',window.html,v=>events.push(JSON.parse(v)),()=>{});

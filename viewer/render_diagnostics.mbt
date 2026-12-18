@@ -15,7 +15,7 @@ fn render_warning_html(warnings : Array[String]) -> String {
   }
   let output = StringBuilder()
   output.write_string(
-    "<details class=\"office-render-warning\" role=\"status\" style=\"padding:8px 12px;margin:0 0 12px;border:1px solid var(--office-warning-border,#d4a535);background:var(--office-warning-bg,#fff8df);color:var(--office-warning-fg,#634d16);border-radius:6px;font:12px/1.5 system-ui,sans-serif;overflow-wrap:anywhere\"><summary style=\"cursor:pointer;font-weight:600\">This preview has layout limitations (\{warnings.length()})</summary><ul style=\"margin:8px 0 0;padding-left:20px\">",
+    "<details class=\"office-render-warning\" style=\"padding:8px 12px;margin:0 0 12px;border:1px solid var(--office-warning-border,#d4a535);background:var(--office-warning-bg,#fff8df);color:var(--office-warning-fg,#634d16);border-radius:6px;font:12px/1.5 system-ui,sans-serif;overflow-wrap:anywhere\"><summary style=\"cursor:pointer;font-weight:600\">This preview has layout limitations (\{warnings.length()})</summary><ul style=\"margin:8px 0 0;padding-left:20px\">",
   )
   let entries : Array[Json] = []
   for index, warning in ordered {

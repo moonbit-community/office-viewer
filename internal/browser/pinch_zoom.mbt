@@ -226,11 +226,9 @@ pub fn install_pinch_zoom(
         }
     }
   }
-  let touch_end = fn(event : @dom.Event) {
-    if touch_event_count(event) < 2 {
-      runtime.touch_start_dist = None
-      runtime.touch_start_zoom = None
-    }
+  let touch_end = fn(_event : @dom.Event) {
+    runtime.touch_start_dist = None
+    runtime.touch_start_zoom = None
   }
   host.add_event_listener_with_options("wheel", wheel, passive=false)
   host.add_event_listener_with_options("touchstart", touch_start, passive=false)

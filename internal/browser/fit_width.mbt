@@ -85,8 +85,11 @@ fn WidthFit::apply(self : WidthFit) -> Unit {
     let rail_rect = rail.get_bounding_client_rect()
     let layout_rect = layout.get_bounding_client_rect()
     let wrapped_below = match host.query_selector(".office-context-document") {
-      Some(doc) =>
-        rail_rect.get_top() >= doc.get_bounding_client_rect().get_bottom() - 1.0
+      Some(doc) => {
+        let doc_rect = doc.get_bounding_client_rect()
+        doc_rect.get_height() > 1.0 &&
+        rail_rect.get_top() >= doc_rect.get_bottom() - 1.0
+      }
       None => false
     }
     if horizontal_container &&

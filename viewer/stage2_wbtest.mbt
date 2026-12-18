@@ -292,6 +292,7 @@ test "layout limitation banner is collapsed by default and uses CSS custom prope
     "limitation A", "limitation B", "limitation A",
   ])
   assert_true(html.has_prefix("<details class=\"office-render-warning\""))
+  assert_false(html.contains("role=\"status\""))
   assert_false(html.contains("<details class=\"office-render-warning\" open"))
   assert_true(
     html.contains("This preview has layout limitations (3)</summary>"),
@@ -309,4 +310,88 @@ test "layout limitation banner is collapsed by default and uses CSS custom prope
     rendered.surface_html.contains("class=\"office-font-substitutions\""),
   )
   assert_true(rendered.surface_html.contains("var(--office-warning-bg,"))
+}
+
+///|
+test "formula preview normalization preserves dynamic array spills and normalizes mixed shared groups" {
+  let workbook = @mbtexcel.new_workbook()
+  ignore(workbook.add_sheet("Formulas"))
+  // Dynamic array spill formula in A1 must keep its formula so A2 and A3 spill.
+  workbook.set_cell_formula("Formulas", "A1", "SEQUENCE(3)")
+  // Explicit array formula must also be preserved.
+  workbook.set_cell_int("Formulas", "B1", 2)
+  workbook.set_cell_int("Formulas", "B2", 3)
+  workbook.set_cell_formula_opts(
+    "Formulas",
+    "C1",
+    "B1:B2*10",
+    opts=@xlsx.FormulaOpts::array("C1:C2"),
+  )
+  // Mixed numeric/string shared formula group: master E1 evaluates numeric with
+  // currency format while follower E2 evaluates to a leading-zero text string.
+  let currency_style = workbook.new_style(
+    @xlsx.Style::excelize_custom_num_fmt("$#,##0.00"),
+  )
+  workbook.set_cell_int("Formulas", "D1", 5)
+  workbook.set_cell_int("Formulas", "D2", 0)
+  workbook.set_cell_str("Formulas", "D3", "row3")
+  workbook.set_cell_formula_opts(
+    "Formulas",
+    "E1",
+    "IF(D1>0,D1*10,\"00042\")",
+    opts=@xlsx.FormulaOpts::shared("E1:E2"),
+  )
+  workbook.set_cell_style("Formulas", "E1", currency_style)
+  workbook.set_cell_style("Formulas", "E2", currency_style)
+  let bytes = @mbtexcel.write(workbook)
+  // Verify normalize_formula_values_for_preview preserves spill & array sources directly.
+  let wb_check = @mbtexcel.read(bytes.exact_view())
+  normalize_formula_values_for_preview(wb_check)
+  // Dynamic-array spill anchor A1 and explicit Array formula C1 must retain their formulas.
+  guard wb_check.sheet("Formulas") is Some(sheet_check) else {
+    fail("expected Formulas sheet")
+  }
+  assert_true(
+    sheet_check.get_cell_formula_info_rc(1, 1).bind(info => Some(info.formula)) ==
+    Some("SEQUENCE(3)"),
+  )
+  assert_true(
+    sheet_check.get_cell_formula_info_rc(1, 3).bind(info => Some(info.formula)) ==
+    Some("B1:B2*10"),
+  )
+  for
+    (ref_, expected) in [
+      ("A1", "1"),
+      ("A2", "2"),
+      ("A3", "3"),
+      ("C1", "20"),
+      ("E1", "50"),
+      ("E2", "00042"),
+    ] {
+    let actual = wb_check.calc_cell_typed("Formulas", ref_) catch {
+      _ => fail("calc_cell_typed(\{ref_}) raised")
+    }
+    match (actual, expected) {
+      (Some(@xlsx.Numeric(n)), "1") => assert_eq(n, 1.0)
+      (Some(@xlsx.Numeric(n)), "2") => assert_eq(n, 2.0)
+      (Some(@xlsx.Numeric(n)), "3") => assert_eq(n, 3.0)
+      (Some(@xlsx.Numeric(n)), "20") => assert_eq(n, 20.0)
+      (Some(@xlsx.Numeric(n)), "50") => assert_eq(n, 50.0)
+      (Some(@xlsx.String(s)), "00042") => assert_eq(s, "00042")
+      _ => fail("unexpected calc_cell_typed(\{ref_}) != \{expected}")
+    }
+  }
+  match render_document("formulas.xlsx", "/formulas.xlsx", bytes) {
+    Ok(rendered) => {
+      // Spill cells A1=1, A2=2, A3=3 and array anchor C1=20 render.
+      assert_true(rendered.surface_html.contains(">1</td>"))
+      assert_true(rendered.surface_html.contains(">2</td>"))
+      assert_true(rendered.surface_html.contains(">3</td>"))
+      assert_true(rendered.surface_html.contains(">20</td>"))
+      // Mixed shared group formats numeric master E1 as currency AND preserves leading-zero string E2.
+      assert_true(rendered.surface_html.contains(">$50.00</td>"))
+      assert_true(rendered.surface_html.contains(">00042</td>"))
+    }
+    Err(message) => fail(message)
+  }
 }

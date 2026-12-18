@@ -197,6 +197,12 @@ extern "js" fn event_pointer_type(event : @dom.Event) -> String = "e => typeof e
 extern "js" fn event_pointer_id(event : @dom.Event) -> Int32 = "e => typeof e.pointerId === 'number' ? e.pointerId : -1"
 
 ///|
+extern "js" fn event_is_primary(event : @dom.Event) -> Bool = "e => Boolean(e.isPrimary)"
+
+///|
+extern "js" fn document_hidden() -> Bool = "() => Boolean(document.hidden)"
+
+///|
 extern "js" fn touch_event_count(event : @dom.Event) -> Int32 = "e => e.touches ? e.touches.length : 0"
 
 ///|

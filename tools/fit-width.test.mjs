@@ -148,4 +148,22 @@ test('two-finger touch pinch zooms while single-finger touch leaves scrolling un
   assert.equal(result.threeToTwoSeedPrevented,true);
   assert.equal(result.threeToTwoMovePrevented,true);
   assert.equal(result.zoom,300);
+  // Lifting a 3rd finger during an active 2-finger pinch must reset baseline so
+  // the remaining 2-finger pair re-seeds cleanly at current zoom without jumping.
+  await page.evaluate(() => {
+    officeTest.zoom('document',1.0);
+    zoomEvents.length=0;
+    const host=document.getElementById('document');
+    const makeTouch=(type,points)=>{
+      const ev=new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(ev,'touches',{value:points});
+      return ev;
+    };
+    host.dispatchEvent(makeTouch('touchstart',[{clientX:100,clientY:200},{clientX:200,clientY:200}]));
+    host.dispatchEvent(makeTouch('touchend',[{clientX:100,clientY:200},{clientX:350,clientY:200}]));
+    host.dispatchEvent(makeTouch('touchmove',[{clientX:100,clientY:200},{clientX:350,clientY:200}]));
+    host.dispatchEvent(makeTouch('touchend',[]));
+  });
+  await frame(page);
+  assert.equal(await page.evaluate(()=>zoomEvents.length),0,'re-seeding after 3->2 lift must not jump zoom');
 });

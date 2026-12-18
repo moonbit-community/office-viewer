@@ -138,56 +138,153 @@ fn excel_formula_metadata(
 }
 
 ///|
-/// Convert numeric formula results back into typed numeric cells for the
-/// preview workbook so number formats and charts receive typed numbers.
-/// Formulas that semantically evaluate to text (such as `TEXT(...)` or
-/// `LEFT(...)`) stay strings to preserve leading zeros and >15-digit IDs.
+fn is_formula_ident_char(ch : Char) -> Bool {
+  (ch >= 'A' && ch <= 'Z') ||
+  (ch >= 'a' && ch <= 'z') ||
+  (ch >= '0' && ch <= '9') ||
+  ch == '_' ||
+  ch == '.'
+}
+
+///|
+fn formula_might_spill(formula : String) -> Bool {
+  if formula.is_empty() {
+    return false
+  }
+  let upper = formula.to_upper()
+  if upper.contains("{") || upper.contains("#") {
+    return true
+  }
+  for
+    name in [
+      "TRANSPOSE(", "MUNIT(", "SEQUENCE(", "RANDARRAY(", "MINVERSE(", "MMULT(", "TREND(",
+      "GROWTH(", "XLOOKUP(", "TEXTSPLIT(", "FREQUENCY(", "MODE.MULT(", "ANCHORARRAY(",
+      "INDIRECT(", "SORT(", "SORTBY(", "UNIQUE(", "FILTER(", "TAKE(", "DROP(", "CHOOSECOLS(",
+      "CHOOSEROWS(", "HSTACK(", "VSTACK(", "EXPAND(", "WRAPROWS(", "WRAPCOLS(", "TOCOL(",
+      "TOROW(",
+    ] {
+    if upper.contains(name) {
+      return true
+    }
+  }
+  // A range operator `:` outside any function call (e.g. `A1:A3*2`) can also
+  // produce a dynamic array spill, while `SUM(A1:A10)` keeps `:` inside parens.
+  let mut func_depth = 0
+  let mut in_string = false
+  let mut prev_ident = false
+  let paren_is_func : Array[Bool] = []
+  for ch in upper {
+    if ch == '"' {
+      in_string = !in_string
+      prev_ident = false
+      continue
+    }
+    if in_string {
+      continue
+    }
+    if ch == '(' {
+      paren_is_func.push(prev_ident)
+      if prev_ident {
+        func_depth += 1
+      }
+      prev_ident = false
+    } else if ch == ')' {
+      if paren_is_func.pop() is Some(true) && func_depth > 0 {
+        func_depth -= 1
+      }
+      prev_ident = false
+    } else if ch == ':' && func_depth == 0 {
+      return true
+    } else {
+      prev_ident = is_formula_ident_char(ch)
+    }
+  }
+  false
+}
+
+///|
+/// Materialize evaluated formula results into typed workbook cells for the
+/// preview so number formats and charts receive typed numbers while text
+/// formulas (`TEXT(...)`, `LEFT(...)`) stay typed strings (preserving leading
+/// zeros and >15-digit IDs). Array/data-table formulas and dynamic-array spill
+/// anchors are preserved untouched so spilled cells keep their formula source.
 /// Evaluation runs across the entire workbook before any in-place mutation so
 /// shared-formula followers never lose their master before evaluating.
 fn normalize_formula_values_for_preview(
   workbook : @xlsx.Workbook,
 ) -> Unit raise {
-  let updates : Array[(String, String, Double, Bool, UInt32?)] = []
+  let updates : Array[(String, String, @xlsx.CellValue, Bool, UInt32?)] = []
   let kept_shared_masters : Map[(String, UInt32), Bool] = Map([])
   for name in workbook.get_sheet_list() {
     match workbook.sheet(name) {
-      Some(worksheet) =>
+      Some(worksheet) => {
+        let present_cells : Set[(Int32, Int32)] = Set([])
+        for cell in worksheet.cells {
+          present_cells.insert((cell.row, cell.col))
+        }
         for cell in worksheet.cells {
           guard cell.formula is Some(formula) else { continue }
+          if cell.formula_type is Some(@xlsx.Array | @xlsx.DataTable) {
+            continue
+          }
           let is_shared = cell.formula_type is Some(@xlsx.Shared)
+          if !is_shared && cell.formula_ref is Some(_) {
+            continue
+          }
+          if !is_shared && formula_might_spill(formula) {
+            let spills_down = !present_cells.contains((cell.row + 1, cell.col)) &&
+              (workbook.calc_cell_typed_rc(name, cell.row + 1, cell.col) catch {
+                _ => None
+              })
+              is Some(_)
+            let spills_right = !spills_down &&
+              !present_cells.contains((cell.row, cell.col + 1)) &&
+              (workbook.calc_cell_typed_rc(name, cell.row, cell.col + 1) catch {
+                _ => None
+              })
+              is Some(_)
+            if spills_down || spills_right {
+              continue
+            }
+          }
           let is_shared_master = is_shared && formula != ""
           let evaluated = workbook.calc_cell_typed(name, cell.reference) catch {
             _ => None
           }
           match evaluated {
-            Some(@xlsx.Numeric(number)) if !number.is_nan() && !number.is_inf() =>
+            Some(@xlsx.Numeric(number)) if number.is_nan() || number.is_inf() =>
+              if is_shared && cell.formula_shared_index is Some(si) {
+                kept_shared_masters[(name, si)] = true
+              }
+            Some(value) =>
               updates.push(
                 (
                   name,
                   cell.reference,
-                  number,
+                  value,
                   is_shared_master,
                   cell.formula_shared_index,
                 ),
               )
-            _ =>
+            None =>
               if is_shared && cell.formula_shared_index is Some(si) {
                 kept_shared_masters[(name, si)] = true
               }
           }
         }
+      }
       None => ()
     }
   }
   for update in updates {
-    let (name, reference, number, is_shared_master, shared_index) = update
+    let (name, reference, value, is_shared_master, shared_index) = update
     if is_shared_master &&
       shared_index is Some(si) &&
       kept_shared_masters.contains((name, si)) {
       continue
     }
     if workbook.sheet(name) is Some(worksheet) {
-      worksheet.set_cell_value(reference, @xlsx.Numeric(number))
+      worksheet.set_cell_value(reference, value)
     }
   }
 }

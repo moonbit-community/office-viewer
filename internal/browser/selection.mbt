@@ -336,6 +336,9 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
     let is_touch = event_pointer_type(event) == "touch"
     let pointer_id = event_pointer_id(event)
     if is_touch {
+      if event_is_primary(event) {
+        self.touch_pointers.clear()
+      }
       self.touch_pointers[pointer_id] = true
       if self.touch_pointers.length() > 1 {
         // Any second finger (even outside a cell, e.g. on a header) starts a
@@ -486,6 +489,29 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
       self.touch_pointers.remove(event_pointer_id(event))
     }
     self.cancel_pointer()
+  })
+  self.listen(@dom.window().as_event_target(), "blur", _ => {
+    self.touch_pointers.clear()
+    self.cancel_pointer()
+  })
+  self.listen(@dom.document().as_event_target(), "visibilitychange", _ => {
+    if document_hidden() {
+      self.touch_pointers.clear()
+      self.cancel_pointer()
+    }
+  })
+  let on_touch_start = fn(event : @dom.Event) {
+    if touch_event_count(event) > 1 && self.pointer is Some(ExcelTouchTap(_)) {
+      self.pointer = None
+    }
+  }
+  self.host
+  .as_event_target()
+  .add_event_listener_with_options("touchstart", on_touch_start, passive=true)
+  self.cleanups.push(() => {
+    self.host
+    .as_event_target()
+    .remove_event_listener("touchstart", on_touch_start)
   })
   self.listen(@dom.document().as_event_target(), "selectionchange", _ => {
     if self.pointer is None &&
