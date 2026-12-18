@@ -8,7 +8,7 @@ priv struct CellBounds {
 
 ///|
 priv struct CellSelection {
-  cells : Array[@dom.Element]
+  cells : Array[(@dom.Element, CellBounds)]
   top : Int32
   bottom : Int32
   left : Int32
@@ -22,7 +22,11 @@ fn cell_bounds(cell : @dom.Element) -> CellBounds? {
   if !cell.has_attribute("data-row") ||
     !cell.has_attribute("data-col") ||
     !finite(row) ||
-    !finite(col) {
+    !finite(col) ||
+    row < 1.0 ||
+    col < 1.0 ||
+    row.floor() != row ||
+    col.floor() != col {
     return None
   }
   let row = row.to_int()
@@ -80,7 +84,7 @@ fn SurfaceRuntime::select_cells(
       col_end: right,
     })
   }
-  let cells : Array[@dom.Element] = []
+  let cells : Array[(@dom.Element, CellBounds)] = []
   clear_cells(table)
   for cell in all(table, "td[data-cell]") {
     if cell_bounds(cell) is Some(coordinates) {
@@ -89,22 +93,20 @@ fn SurfaceRuntime::select_cells(
         coordinates.col <= right &&
         coordinates.col_end >= left {
         toggle_class(cell, "office-cell-selected", true)
-        cells.push(cell)
+        cells.push((cell, coordinates))
       }
     }
   }
   toggle_class(active, "office-cell-active", true)
-  let selected : CellSelection = { cells, top, bottom, left, right, }
-  self.update_formula_bar(Some(active), selected_range(selected).2)
   cells.stable_sort_by((left, right) => {
-    let a = cell_bounds(left).unwrap()
-    let b = cell_bounds(right).unwrap()
-    if a.row == b.row {
-      a.col - b.col
+    if left.1.row == right.1.row {
+      left.1.col - right.1.col
     } else {
-      a.row - b.row
+      left.1.row - right.1.row
     }
   })
+  let selected : CellSelection = { cells, top, bottom, left, right, }
+  self.update_formula_bar(Some(active), selected_range(selected).2)
   Some(selected)
 }
 
@@ -125,7 +127,7 @@ fn SurfaceRuntime::excel_selection(
   let sheet = pointer.table
     .closest("section")
     .map(section => attr(section, "data-sheet"))
-    .unwrap_or(attr(selected.cells[0], "data-sheet"))
+    .unwrap_or(attr(selected.cells[0].0, "data-sheet"))
   let (start, end, range) = selected_range(selected)
   let cells = self
     .lazy_selection_cells(sheet, {
@@ -135,8 +137,8 @@ fn SurfaceRuntime::excel_selection(
       col_end: selected.right,
     })
     .unwrap_or_else(() => {
-      selected.cells.map(cell => {
-        let coordinates = cell_bounds(cell).unwrap()
+      selected.cells.map(entry => {
+        let (cell, coordinates) = entry
         Json::object({
           "address": Json::string(attr(cell, "data-cell")),
           "row": number(coordinates.row.to_double()),

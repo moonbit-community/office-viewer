@@ -7,6 +7,8 @@ priv struct PinchZoom {
   mut frame : Double?
   mut target : Double?
   mut observed : Double?
+  mut touch_start_dist : Double?
+  mut touch_start_zoom : Double?
   mut x : Double
   mut y : Double
 }
@@ -43,7 +45,7 @@ fn PinchZoom::apply(self : PinchZoom) -> Unit {
       .query_selector("section:not([hidden]) table")
       .otherwise(() => sheet)
     } else {
-      let pages = all(self.host, ".word-page")
+      let pages = all(self.host, ".word-page, .pptx-slide")
       pages
       .filter(page => {
         let rect = page.get_bounding_client_rect()
@@ -112,6 +114,8 @@ pub fn install_pinch_zoom(
     return
   }
   call_hook(host, "__officeViewerZoomCleanup")
+  let min_zoom = Int32::min(minimum, maximum)
+  let max_zoom = Int32::max(minimum, maximum)
   let runtime : PinchZoom = {
     host,
     kind,
@@ -120,8 +124,17 @@ pub fn install_pinch_zoom(
     frame: None,
     target: None,
     observed: None,
+    touch_start_dist: None,
+    touch_start_zoom: None,
     x: 0.0,
     y: 0.0,
+  }
+  let schedule_apply = () => {
+    if runtime.frame is None {
+      runtime.frame = Some(
+        @dom.window().request_animation_frame(_ => runtime.apply()),
+      )
+    }
   }
   let wheel = fn(event : @dom.Event) {
     guard event.to_wheel_event() is Some(wheel) &&
@@ -146,23 +159,89 @@ pub fn install_pinch_zoom(
     let delta = (wheel.get_delta_y() * unit).clamp(min=-100.0, max=100.0)
     runtime.target = Some(
       (runtime.target.unwrap_or(current) * @math.exp(-delta / 100.0)).clamp(
-        min=minimum.to_double(),
-        max=maximum.to_double(),
+        min=min_zoom.to_double(),
+        max=max_zoom.to_double(),
       ),
     )
     runtime.observed = Some(current)
     runtime.x = wheel.get_client_x()
     runtime.y = wheel.get_client_y()
-    if runtime.frame is None {
-      runtime.frame = Some(
-        @dom.window().request_animation_frame(_ => runtime.apply()),
-      )
+    schedule_apply()
+  }
+  let touch_start = fn(event : @dom.Event) {
+    if !runtime.alive {
+      return
+    }
+    match touch_pair_metrics(event).to_option() {
+      Some(metrics) if metrics.length() == 3 &&
+        finite(metrics[0]) &&
+        metrics[0] > 1.0 =>
+        if runtime.current() is Some(current) {
+          event.prevent_default()
+          runtime.touch_start_dist = Some(metrics[0])
+          runtime.touch_start_zoom = Some(current)
+          runtime.target = Some(current)
+          runtime.observed = Some(current)
+          runtime.x = metrics[1]
+          runtime.y = metrics[2]
+        }
+      _ => {
+        runtime.touch_start_dist = None
+        runtime.touch_start_zoom = None
+      }
     }
   }
+  let touch_move = fn(event : @dom.Event) {
+    guard runtime.alive &&
+      touch_pair_metrics(event).to_option() is Some(metrics) &&
+      metrics.length() == 3 else {
+      return
+    }
+    event.prevent_default()
+    event.stop_propagation()
+    guard finite(metrics[0]) && metrics[0] > 1.0 else { return }
+    match (runtime.touch_start_dist, runtime.touch_start_zoom) {
+      (Some(start_dist), Some(start_zoom)) if start_dist > 1.0 => {
+        let ratio = metrics[0] / start_dist
+        runtime.target = Some(
+          (start_zoom * ratio).clamp(
+            min=min_zoom.to_double(),
+            max=max_zoom.to_double(),
+          ),
+        )
+        runtime.x = metrics[1]
+        runtime.y = metrics[2]
+        schedule_apply()
+      }
+      _ =>
+        // Lazily seed on 3->2 finger transition so continuing a two-finger
+        // pinch smoothly zooms without letting browser page zoom take over.
+        if runtime.current() is Some(current) {
+          runtime.touch_start_dist = Some(metrics[0])
+          runtime.touch_start_zoom = Some(current)
+          runtime.target = Some(current)
+          runtime.observed = Some(current)
+          runtime.x = metrics[1]
+          runtime.y = metrics[2]
+        }
+    }
+  }
+  let touch_end = fn(_event : @dom.Event) {
+    runtime.touch_start_dist = None
+    runtime.touch_start_zoom = None
+  }
   host.add_event_listener_with_options("wheel", wheel, passive=false)
+  host.add_event_listener_with_options("touchstart", touch_start, passive=false)
+  host.add_event_listener_with_options("touchmove", touch_move, passive=false)
+  host.add_event_listener_with_options("touchend", touch_end, passive=true)
+  host.add_event_listener_with_options("touchcancel", touch_end, passive=true)
   set_callback(host, "__officeViewerZoomCleanup", () => {
     runtime.alive = false
     host.remove_event_listener("wheel", wheel)
+    host.remove_event_listener("touchstart", touch_start)
+    host.remove_event_listener("touchmove", touch_move)
+    host.remove_event_listener("touchend", touch_end)
+    host.remove_event_listener("touchcancel", touch_end)
     if runtime.frame is Some(frame) {
       @dom.window().cancel_animation_frame(frame)
     }

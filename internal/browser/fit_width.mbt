@@ -1,5 +1,6 @@
 ///|
 priv struct WidthFit {
+  id : String
   host : @dom.Element
   kind : String
   mut on_zoom : (Int32) -> Unit
@@ -30,41 +31,87 @@ fn WidthFit::schedule(self : WidthFit) -> Unit {
 ///|
 fn WidthFit::apply(self : WidthFit) -> Unit {
   let host = self.host
+  let host_id = self.id
   let current = browser_number(computed_style(host, "--office-zoom"))
   let current = if current > 0 { current } else { 1.0 }
-  let pages = if self.kind == "word" {
-    all(host, ".word-page")
+  let mut is_virtual_excel = false
+  let natural = if self.kind == "word" || self.kind == "pptx" {
+    all(host, ".word-page, .pptx-slide").fold(init=0.0, (widest, page) => {
+      let page_width = page.get_bounding_client_rect().get_width() / current
+      if page_width > widest {
+        page_width
+      } else {
+        widest
+      }
+    })
   } else {
-    all(host, "section:not([hidden]) table")
-  }
-  let natural = pages.fold(init=0.0, (widest, page) => {
-    let page_width = page.get_bounding_client_rect().get_width() / current
-    if page_width > widest {
-      page_width
-    } else {
-      widest
+    let active_section = host.query_selector(
+      "section[data-sheet]:not([hidden])",
+    )
+    let lazy_width = match (surfaces.get(host_id), active_section) {
+      (Some(runtime), Some(section)) =>
+        runtime.lazy_sheets
+        .get(attr(section, "data-sheet"))
+        .map(sheet => {
+          is_virtual_excel = true
+          sheet.heading_width + sheet.columns.offset(sheet.used_columns)
+        })
+      _ => None
     }
-  })
+    match lazy_width {
+      Some(width) => width
+      None =>
+        all(host, "section:not([hidden]) table").fold(init=0.0, (widest, page) => {
+          let page_width = page.get_bounding_client_rect().get_width() / current
+          if page_width > widest {
+            page_width
+          } else {
+            widest
+          }
+        })
+    }
+  }
   let mut available = host.get_client_width() -
     css_pixels(computed_style(host, "padding-left")) -
     css_pixels(computed_style(host, "padding-right"))
-  if host.query_selector(".office-context-rail") is Some(rail) {
-    available -= rail.get_bounding_client_rect().get_width()
-    if host.query_selector(".office-context-layout") is Some(layout) {
+  if host.query_selector(".office-context-rail") is Some(rail) &&
+    host.query_selector(".office-context-layout") is Some(layout) {
+    let display = computed_style(layout, "display").trim()
+    let direction = computed_style(layout, "flex-direction").trim()
+    let horizontal_container = (
+        display.contains("flex") && !direction.has_prefix("column")
+      ) ||
+      display.contains("grid")
+    let rail_rect = rail.get_bounding_client_rect()
+    let layout_rect = layout.get_bounding_client_rect()
+    let wrapped_below = match host.query_selector(".office-context-document") {
+      Some(doc) => {
+        let doc_rect = doc.get_bounding_client_rect()
+        doc_rect.get_height() > 1.0 &&
+        rail_rect.get_top() >= doc_rect.get_bottom() - 1.0
+      }
+      None => false
+    }
+    if horizontal_container &&
+      !wrapped_below &&
+      rail_rect.get_width() > 0.0 &&
+      rail_rect.get_width() < layout_rect.get_width() - 1.0 {
+      available -= rail_rect.get_width()
       available -= css_pixels(computed_style(layout, "column-gap"))
     }
   }
   if available <= 0 || natural <= 0 {
     return
   }
+  let min_zoom = if is_virtual_excel { 50 } else { 10 }
   let zoom = (available / natural * 100.0)
     .floor()
     .to_int()
-    .clamp(min=10, max=100)
+    .clamp(min=min_zoom, max=100)
   if self.last_zoom != Some(zoom) ||
     (current * 100.0 - zoom.to_double()).abs() > 0.5 {
     self.last_zoom = Some(zoom)
-    set_surface_zoom(attr(host, "id"), zoom.to_double() / 100.0)
+    set_surface_zoom(host_id, zoom.to_double() / 100.0)
     (self.on_zoom)(zoom)
   }
 }
@@ -83,7 +130,7 @@ pub fn configure_fit_width(
     return
   }
   guard @dom.document().get_element_by_id(id).to_option() is Some(host) &&
-    (kind == "word" || kind == "excel") else {
+    (kind == "word" || kind == "pptx" || kind == "excel") else {
     return
   }
   if width_fits.get(id) is Some(fit) && fit.kind == kind && same(fit.host, host) {
@@ -93,6 +140,7 @@ pub fn configure_fit_width(
   }
   dispose_fit_width(id)
   let fit : WidthFit = {
+    id,
     host,
     kind,
     on_zoom,

@@ -1,4 +1,16 @@
 ///|
+const MIN_LAZY_AXIS_SIZE : Double = 12.0
+
+///|
+const MAX_LAZY_WINDOW_INDICES : Int32 = 256
+
+///|
+const MAX_VIRTUAL_SELECTION_AREA : Int64 = 1_000_000L
+
+///|
+const MAX_OVERSIZED_SELECTION_CELLS : Int32 = 1024
+
+///|
 priv struct SheetAxis {
   count : Int32
   size : Double
@@ -8,18 +20,27 @@ priv struct SheetAxis {
 
 ///|
 fn sheet_axis(count : Int32, size : Double, dimensions : Json) -> SheetAxis {
-  let changes : Array[(Int32, Double)] = []
+  let overrides : Map[Int32, Double] = Map([])
   let styles : Map[Int32, Int32] = Map([])
   for entry in array(dimensions) {
     if array(entry) is [Number(index, ..), Number(value, ..), Number(id, ..)] {
       let index = index.to_int()
       if index > 0 && index <= count {
-        changes.push((index, Double::max(1.0, value) - size))
-        if id >= 0.0 {
+        let clamped = if finite(value) {
+          Double::max(MIN_LAZY_AXIS_SIZE, value)
+        } else {
+          size
+        }
+        overrides[index] = clamped - size
+        if finite(id) && id >= 0.0 {
           styles[index] = id.to_int()
         }
       }
     }
+  }
+  let changes : Array[(Int32, Double)] = []
+  for index, delta in overrides {
+    changes.push((index, delta))
   }
   changes.sort_by((a, b) => a.0 - b.0)
   let mut sum = 0.0
@@ -70,15 +91,122 @@ priv struct LazySheet {
   body : @dom.Element
   rows : SheetAxis
   columns : SheetAxis
+  used_columns : Int32
   heading_width : Double
   cells : Map[(Int32, Int32), Json]
   records : Array[Json]
   merges : Array[CellBounds]
-  merge_ends : Array[Int32]
+  merge_tree : Array[CellBounds]
   frozen_rows : Int32
   frozen_columns : Int32
   mut selection : CellBounds?
   mut frame : Double?
+}
+
+///|
+fn bounds_union(a : CellBounds, b : CellBounds) -> CellBounds {
+  {
+    row: Int32::min(a.row, b.row),
+    col: Int32::min(a.col, b.col),
+    row_end: Int32::max(a.row_end, b.row_end),
+    col_end: Int32::max(a.col_end, b.col_end),
+  }
+}
+
+///|
+/// Build an implicit 2D bounding-box interval tree over `merges` (sorted by
+/// `(row, col)`) so point queries and selection-overlap queries stay O(log M)
+/// even when a sheet mixes tall full-column merges with thousands of short
+/// merges.
+fn build_merge_tree(merges : Array[CellBounds]) -> Array[CellBounds] {
+  let n = merges.length()
+  if n == 0 {
+    return []
+  }
+  let tree : Array[CellBounds] = Array::make(n, {
+    row: 0,
+    col: 0,
+    row_end: 0,
+    col_end: 0,
+  })
+  fn fill(lo : Int32, hi : Int32) -> CellBounds {
+    let mid = lo + (hi - lo) / 2
+    let mut box = merges[mid]
+    if lo < mid {
+      box = bounds_union(box, fill(lo, mid))
+    }
+    if mid + 1 < hi {
+      box = bounds_union(box, fill(mid + 1, hi))
+    }
+    tree[mid] = box
+    box
+  }
+
+  ignore(fill(0, n))
+  tree
+}
+
+///|
+fn query_merge_point(
+  merges : Array[CellBounds],
+  tree : Array[CellBounds],
+  lo : Int32,
+  hi : Int32,
+  row : Int32,
+  col : Int32,
+) -> CellBounds? {
+  if lo >= hi {
+    return None
+  }
+  let mid = lo + (hi - lo) / 2
+  let box = tree[mid]
+  if row < box.row || row > box.row_end || col < box.col || col > box.col_end {
+    return None
+  }
+  let area = merges[mid]
+  if row >= area.row &&
+    row <= area.row_end &&
+    col >= area.col &&
+    col <= area.col_end {
+    return Some(area)
+  }
+  if lo < mid {
+    if query_merge_point(merges, tree, lo, mid, row, col) is Some(found) {
+      return Some(found)
+    }
+  }
+  if mid + 1 < hi && area.row <= row {
+    return query_merge_point(merges, tree, mid + 1, hi, row, col)
+  }
+  None
+}
+
+///|
+fn query_merge_overlaps(
+  merges : Array[CellBounds],
+  tree : Array[CellBounds],
+  lo : Int32,
+  hi : Int32,
+  bounds : CellBounds,
+  out : Array[CellBounds],
+) -> Unit {
+  if lo >= hi {
+    return
+  }
+  let mid = lo + (hi - lo) / 2
+  if !overlaps(tree[mid], bounds) {
+    return
+  }
+  if lo < mid {
+    query_merge_overlaps(merges, tree, lo, mid, bounds, out)
+  }
+  let area = merges[mid]
+  if overlaps(area, bounds) {
+    out.push(area)
+  }
+  if mid + 1 < hi && area.row <= bounds.row_end {
+    query_merge_overlaps(merges, tree, mid + 1, hi, bounds, out)
+  }
 }
 
 ///|
@@ -141,8 +269,12 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
     guard data is Object(_) else { continue }
     let records = array(field(data, "cells"))
     let cells : Map[(Int32, Int32), Json] = Map([])
+    let mut used_columns = 0
     for cell in records {
-      cells[(lazy_integer(lazy_cell(cell, 0)), lazy_integer(lazy_cell(cell, 1)))] = cell
+      let row = lazy_integer(lazy_cell(cell, 0))
+      let col = lazy_integer(lazy_cell(cell, 1))
+      cells[(row, col)] = cell
+      used_columns = Int32::max(used_columns, col)
     }
     let rows = sheet_axis(
       lazy_integer(field(data, "rows")),
@@ -157,13 +289,20 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
     let merges : Array[CellBounds] = []
     for entry in array(field(data, "merges")) {
       if array(entry) is [a, b, c, d] {
+        let col_end = lazy_integer(d)
+        used_columns = Int32::max(used_columns, col_end)
         merges.push({
           row: lazy_integer(a),
           col: lazy_integer(b),
           row_end: lazy_integer(c),
-          col_end: lazy_integer(d),
+          col_end,
         })
       }
+    }
+    let used_columns = if used_columns > 0 {
+      Int32::min(used_columns, columns.count)
+    } else {
+      columns.count
     }
     merges.sort_by((a, b) => {
       if a.row == b.row {
@@ -172,12 +311,7 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
         a.row - b.row
       }
     })
-    let merge_ends : Array[Int32] = []
-    let mut end = 0
-    for area in merges {
-      end = Int32::max(end, area.row_end)
-      merge_ends.push(end)
-    }
+    let merge_tree = build_merge_tree(merges)
     let heading_width = Double::max(
       44.0,
       rows.count.to_string().length().to_double() * 8.0 + 14.0,
@@ -213,7 +347,14 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
     table.set_attribute("role", "grid")
     table.set_attribute("aria-rowcount", rows.count.to_string())
     table.set_attribute("aria-colcount", columns.count.to_string())
-    let body = table.query_selector("tbody").unwrap()
+    let body = match table.query_selector("tbody") {
+      Some(body) => body
+      None => {
+        let created = element("tbody")
+        append(table, created)
+        created
+      }
+    }
     style(body, "display", "block")
     let sheet : LazySheet = {
       name,
@@ -223,11 +364,12 @@ fn SurfaceRuntime::prepare_lazy_excel(self : SurfaceRuntime) -> Unit {
       body,
       rows,
       columns,
+      used_columns,
       heading_width,
       cells,
       records,
       merges,
-      merge_ends,
+      merge_tree,
       frozen_rows: lazy_integer(field(data, "freeze_rows")),
       frozen_columns: lazy_integer(field(data, "freeze_columns")),
       selection: None,
@@ -273,15 +415,27 @@ fn lazy_indices(
   frozen : Int32,
 ) -> Array[Int32] {
   let indices : Array[Int32] = []
-  if axis.count == 0 {
+  if axis.count <= 0 {
     return indices
   }
-  let frozen = Int32::min(frozen, axis.index_at(size))
+  let frozen = Int32::max(
+    0,
+    Int32::min(MAX_LAZY_WINDOW_INDICES, Int32::min(frozen, axis.index_at(size))),
+  )
   for index in 1..<=frozen {
     indices.push(index)
   }
+  let budget = MAX_LAZY_WINDOW_INDICES - frozen
+  if budget <= 0 {
+    return indices
+  }
   let first = Int32::max(frozen + 1, axis.index_at(Double::max(0.0, start)) - 2)
-  let last = Int32::min(axis.count, axis.index_at(start + size) + 2)
+  let raw_last = Int32::min(axis.count, axis.index_at(start + size) + 2)
+  let last = if raw_last >= first && raw_last - first >= budget {
+    first + budget - 1
+  } else {
+    raw_last
+  }
   for index in first..<=last {
     indices.push(index)
   }
@@ -290,27 +444,31 @@ fn lazy_indices(
 
 ///|
 fn lazy_merge(sheet : LazySheet, row : Int32, col : Int32) -> CellBounds? {
-  let mut low = 0
-  let mut high = sheet.merges.length()
-  while low < high {
-    let mid = low + (high - low) / 2
-    if sheet.merges[mid].row <= row {
-      low = mid + 1
-    } else {
-      high = mid
-    }
-  }
-  while low > 0 {
-    low -= 1
-    if sheet.merge_ends[low] < row {
-      break
-    }
-    let area = sheet.merges[low]
-    if area.row_end >= row && area.col <= col && area.col_end >= col {
-      return Some(area)
-    }
-  }
-  None
+  query_merge_point(
+    sheet.merges,
+    sheet.merge_tree,
+    0,
+    sheet.merges.length(),
+    row,
+    col,
+  )
+}
+
+///|
+fn lazy_overlapping_merges(
+  sheet : LazySheet,
+  bounds : CellBounds,
+) -> Array[CellBounds] {
+  let out : Array[CellBounds] = []
+  query_merge_overlaps(
+    sheet.merges,
+    sheet.merge_tree,
+    0,
+    sheet.merges.length(),
+    bounds,
+    out,
+  )
+  out
 }
 
 ///|
@@ -485,11 +643,7 @@ fn SurfaceRuntime::draw_lazy_sheet(
       if rendered_cells.get(string(field(item.anchor, "cell"))) is Some(target) {
         item.targets.push(target)
         toggle_class(target, "office-has-annotation", true)
-        let marker = element(
-          "button",
-          class_name="office-note-marker",
-          text="1",
-        )
+        let marker = element("button", class_name="office-note-marker")
         marker.set_attribute("type", "button")
         marker.set_attribute("aria-label", "Note by " + author_name(item.data))
         marker.add_event_listener("click", event => {
@@ -645,6 +799,7 @@ fn SurfaceRuntime::lazy_search_matches(
   }
   for name in self.lazy_sheet_order {
     guard self.lazy_sheets.get(name) is Some(sheet) else { continue }
+    let sheet_hits : Array[(Int32, Int32)] = []
     for cell in sheet.records {
       let row = lazy_integer(lazy_cell(cell, 0))
       let col = lazy_integer(lazy_cell(cell, 1))
@@ -655,7 +810,11 @@ fn SurfaceRuntime::lazy_search_matches(
         (area.row != row || area.col != col) {
         continue
       }
-      matches.push((sheet.name, row, col))
+      sheet_hits.push((row, col))
+    }
+    sheet_hits.sort_by((a, b) => if a.0 == b.0 { a.1 - b.1 } else { a.0 - b.0 })
+    for hit in sheet_hits {
+      matches.push((sheet.name, hit.0, hit.1))
     }
   }
   matches
@@ -745,7 +904,28 @@ fn SurfaceRuntime::lazy_selection_cells(
   bounds : CellBounds,
 ) -> Array[Json]? {
   guard self.lazy_sheets.get(name) is Some(sheet) else { return None }
-  let cells : Array[Json] = []
+  let rows = (bounds.row_end - bounds.row + 1).to_int64()
+  let cols = (bounds.col_end - bounds.col + 1).to_int64()
+  let area = rows * cols
+  let limit = if area > 0L && area <= MAX_VIRTUAL_SELECTION_AREA {
+    MAX_VIRTUAL_SELECTION_AREA.to_int()
+  } else {
+    MAX_OVERSIZED_SELECTION_CELLS
+  }
+  let seen : Map[(Int32, Int32), Bool] = Map([])
+  let matched : Array[(Int32, Int32, Json)] = []
+  // Include anchors of merged cells that overlap the selection even when
+  // their top-left anchor starts above or left of `bounds`.
+  for merge_area in lazy_overlapping_merges(sheet, bounds) {
+    let key = (merge_area.row, merge_area.col)
+    if seen.contains(key) {
+      continue
+    }
+    if sheet.cells.get(key) is Some(data) {
+      seen[key] = true
+      matched.push((merge_area.row, merge_area.col, data))
+    }
+  }
   for data in sheet.records {
     let row = lazy_integer(lazy_cell(data, 0))
     let col = lazy_integer(lazy_cell(data, 1))
@@ -753,19 +933,46 @@ fn SurfaceRuntime::lazy_selection_cells(
       row <= bounds.row_end &&
       col >= bounds.col &&
       col <= bounds.col_end {
-      if lazy_merge(sheet, row, col) is Some(area) &&
-        (area.row != row || area.col != col) {
+      if lazy_merge(sheet, row, col) is Some(merge_area) &&
+        (merge_area.row != row || merge_area.col != col) {
         continue
       }
+      let key = (row, col)
+      if seen.contains(key) {
+        continue
+      }
+      seen[key] = true
+      matched.push((row, col, data))
+    }
+  }
+  matched.sort_by((a, b) => if a.0 == b.0 { a.1 - b.1 } else { a.0 - b.0 })
+  let cells : Array[Json] = []
+  if matched.is_empty() {
+    if bounds.row > 0 && bounds.col > 0 {
       cells.push(
         Json::object({
-          "address": Json::string(column_name(col) + row.to_string()),
-          "row": number(row.to_double()),
-          "column": number(col.to_double()),
-          "text": lazy_cell(data, 2),
+          "address": Json::string(
+            column_name(bounds.col) + bounds.row.to_string(),
+          ),
+          "row": number(bounds.row.to_double()),
+          "column": number(bounds.col.to_double()),
+          "text": Json::string(""),
         }),
       )
     }
+    return Some(cells)
+  }
+  let count = Int32::min(matched.length(), limit)
+  for index in 0..<count {
+    let (row, col, data) = matched[index]
+    cells.push(
+      Json::object({
+        "address": Json::string(column_name(col) + row.to_string()),
+        "row": number(row.to_double()),
+        "column": number(col.to_double()),
+        "text": lazy_cell(data, 2),
+      }),
+    )
   }
   Some(cells)
 }
@@ -816,6 +1023,7 @@ fn SurfaceRuntime::layout_lazy_objects(
   let w = sheet.viewport.get_client_width()
   let y = lazy_scroll(sheet.rows, 26.0, h, sy)
   let x = lazy_scroll(sheet.columns, sheet.heading_width, w, sx)
+  toggle_class(sheet.section, "office-anchored-objects", true)
   toggle_class(overlay, "office-object-overlay", true)
   for
     index, figure in all(
@@ -865,6 +1073,13 @@ fn SurfaceRuntime::layout_lazy_objects(
         ] {
         style(image, key, value)
       }
+    }
+    if figure.query_selector("svg") is Some(svg) {
+      style(svg, "display", "block")
+      svg.set_attribute("width", width.to_string())
+      svg.set_attribute("height", height.to_string())
+      style(svg, "width", "100%")
+      style(svg, "height", "100%")
     }
   }
 }

@@ -310,13 +310,16 @@ fn SurfaceRuntime::word_selection(self : SurfaceRuntime) -> Unit {
 
 ///|
 fn SurfaceRuntime::cancel_pointer(self : SurfaceRuntime) -> Unit {
-  if self.pointer is Some(ExcelPointer(pointer)) {
-    clear_cells(pointer.table)
+  match self.pointer {
+    Some(ExcelPointer(pointer)) => {
+      clear_cells(pointer.table)
+      for sheet in self.lazy_sheets.values() {
+        sheet.selection = None
+      }
+    }
+    Some(ExcelTouchTap(_)) | Some(WordPointer) | None => ()
   }
   self.pointer = None
-  for sheet in self.lazy_sheets.values() {
-    sheet.selection = None
-  }
 }
 
 ///|
@@ -330,12 +333,56 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
         return
       }
     }
+    let is_touch = event_pointer_type(event) == "touch"
+    let pointer_id = event_pointer_id(event)
+    if is_touch {
+      if event_is_primary(event) {
+        self.touch_pointers.clear()
+      }
+      self.touch_pointers[pointer_id] = true
+      if self.touch_pointers.length() > 1 {
+        // Any second finger (even outside a cell, e.g. on a header) starts a
+        // multi-touch gesture such as pinch-zoom and must cancel tap selection.
+        if self.pointer is Some(ExcelTouchTap(_)) {
+          self.pointer = None
+        }
+        return
+      }
+    }
     guard event.target().to_element() is Some(target) else { return }
     if target.closest(".office-context-rail, .office-note-marker") is Some(_) {
       return
     }
     if self.kind == "excel" {
-      guard target.closest("td") is Some(cell) && attr(cell, "data-cell") != "" else {
+      if is_touch {
+        guard target.closest("td") is Some(cell) &&
+          attr(cell, "data-cell") != "" &&
+          cell_bounds(cell) is Some(bounds) &&
+          cell.closest("table") is Some(table) else {
+          return
+        }
+        let (start_x, start_y) = match event.to_mouse_event() {
+          Some(mouse) => (mouse.get_client_x(), mouse.get_client_y())
+          None => (0.0, 0.0)
+        }
+        // Leave default touch handling intact so native grid panning and
+        // two-finger pinch-zoom are never blocked; select only on clean tap.
+        self.pointer = Some(
+          ExcelTouchTap({
+            cell,
+            table,
+            bounds,
+            pointer_id,
+            start_x,
+            start_y,
+            moved: false,
+          }),
+        )
+        return
+      }
+      guard target.closest("td") is Some(cell) &&
+        attr(cell, "data-cell") != "" &&
+        cell_bounds(cell) is Some(bounds) else {
         return
       }
       guard cell.closest("table") is Some(table) else { return }
@@ -346,7 +393,7 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
           anchor: cell,
           active: cell,
           table,
-          anchor_bounds: cell_bounds(cell).unwrap(),
+          anchor_bounds: bounds,
         }),
       )
       ignore(self.select_cells(cell, cell))
@@ -360,35 +407,57 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
     if !self.alive {
       return
     }
-    guard self.pointer is Some(ExcelPointer(pointer)) else { return }
-    guard event.to_mouse_event() is Some(mouse) else { return }
-    guard @dom.document()
-      .element_from_point(mouse.get_client_x(), mouse.get_client_y())
-      .bind(node => node.closest("td"))
-      is Some(cell) &&
-      attr(cell, "data-cell") != "" &&
-      cell_bounds(cell) is Some(_) &&
-      cell.closest("table") is Some(table) &&
-      same(table, pointer.table) else {
-      return
+    match self.pointer {
+      Some(ExcelTouchTap(tap)) => {
+        if event_pointer_id(event) != tap.pointer_id {
+          return
+        }
+        if event.to_mouse_event() is Some(mouse) {
+          if (mouse.get_client_x() - tap.start_x).abs() > 8.0 ||
+            (mouse.get_client_y() - tap.start_y).abs() > 8.0 {
+            tap.moved = true
+          }
+        }
+      }
+      Some(ExcelPointer(pointer)) => {
+        guard event.to_mouse_event() is Some(mouse) else { return }
+        guard @dom.document()
+          .element_from_point(mouse.get_client_x(), mouse.get_client_y())
+          .bind(node => node.closest("td"))
+          is Some(cell) &&
+          attr(cell, "data-cell") != "" &&
+          cell_bounds(cell) is Some(_) &&
+          cell.closest("table") is Some(table) &&
+          same(table, pointer.table) else {
+          return
+        }
+        if same(cell, pointer.active) {
+          return
+        }
+        pointer.active = cell
+        ignore(
+          self.select_cells(
+            pointer.anchor,
+            pointer.active,
+            anchor_bounds=pointer.anchor_bounds,
+          ),
+        )
+      }
+      _ => ()
     }
-    if same(cell, pointer.active) {
-      return
-    }
-    pointer.active = cell
-    ignore(
-      self.select_cells(
-        pointer.anchor,
-        pointer.active,
-        anchor_bounds=pointer.anchor_bounds,
-      ),
-    )
   })
   self.listen(@dom.window().as_event_target(), "pointerup", event => {
     if !self.alive {
       return
     }
+    if event_pointer_type(event) == "touch" {
+      self.touch_pointers.remove(event_pointer_id(event))
+    }
     guard self.pointer is Some(pointer) else { return }
+    if pointer is ExcelTouchTap(tap) &&
+      event_pointer_id(event) != tap.pointer_id {
+      return
+    }
     if event
       .target()
       .to_element()
@@ -401,12 +470,48 @@ fn SurfaceRuntime::install_selection(self : SurfaceRuntime) -> Unit {
     }
     match pointer {
       ExcelPointer(pointer) => self.excel_selection(pointer)
+      ExcelTouchTap(tap) =>
+        if !tap.moved && tap.cell.get_is_connected() {
+          self.clear_context()
+          self.excel_selection({
+            anchor: tap.cell,
+            active: tap.cell,
+            table: tap.table,
+            anchor_bounds: tap.bounds,
+          })
+        }
       WordPointer => self.word_selection()
     }
     self.pointer = None
   })
-  self.listen(@dom.window().as_event_target(), "pointercancel", _ => {
+  self.listen(@dom.window().as_event_target(), "pointercancel", event => {
+    if event_pointer_type(event) == "touch" {
+      self.touch_pointers.remove(event_pointer_id(event))
+    }
     self.cancel_pointer()
+  })
+  self.listen(@dom.window().as_event_target(), "blur", _ => {
+    self.touch_pointers.clear()
+    self.cancel_pointer()
+  })
+  self.listen(@dom.document().as_event_target(), "visibilitychange", _ => {
+    if document_hidden() {
+      self.touch_pointers.clear()
+      self.cancel_pointer()
+    }
+  })
+  let on_touch_start = fn(event : @dom.Event) {
+    if touch_event_count(event) > 1 && self.pointer is Some(ExcelTouchTap(_)) {
+      self.pointer = None
+    }
+  }
+  self.host
+  .as_event_target()
+  .add_event_listener_with_options("touchstart", on_touch_start, passive=true)
+  self.cleanups.push(() => {
+    self.host
+    .as_event_target()
+    .remove_event_listener("touchstart", on_touch_start)
   })
   self.listen(@dom.document().as_event_target(), "selectionchange", _ => {
     if self.pointer is None &&

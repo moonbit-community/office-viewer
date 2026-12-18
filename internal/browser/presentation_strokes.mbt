@@ -52,17 +52,25 @@ fn adjust_presentation_strokes(host : @dom.Element) -> Unit {
 
 ///|
 fn prepare_presentation_strokes(host : @dom.Element) -> Unit {
-  call_hook(host, "__officeViewerStrokesCleanup")
   if host.query_selector(".pptx-slide") is None {
+    call_hook(host, "__officeViewerStrokesCleanup")
     return
   }
+  let scope = host.query_selector(".pptx-pages").unwrap_or(host)
+  if attr(scope, "data-office-strokes-prepared") == "true" &&
+    get_callback(host, "__officeViewerStrokesCleanup").to_option() is Some(_) {
+    return
+  }
+  call_hook(host, "__officeViewerStrokesCleanup")
   adjust_presentation_strokes(host)
+  scope.set_attribute("data-office-strokes-prepared", "true")
   let stop = observe_resize(host, () => adjust_presentation_strokes(host))
   let target = @dom.window().as_event_target()
   let resize = fn(_ : @dom.Event) { adjust_presentation_strokes(host) }
   target.add_event_listener_with_options("resize", resize, capture=false)
   set_callback(host, "__officeViewerStrokesCleanup", () => {
     stop()
+    scope.remove_attribute("data-office-strokes-prepared")
     host.remove_property("__officeViewerStrokesCleanup")
     target.remove_event_listener_with_options("resize", resize, capture=false)
   })

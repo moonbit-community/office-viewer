@@ -122,3 +122,33 @@ test('public commands dispose on import failure without letting an older failure
   await page.waitForFunction(()=>document.getElementById('replacement-list').textContent==='Preview unavailable');
   assert.equal(await page.locator('#gallery button').count(),0,'a current failure retires the previous navigator');
 });
+
+test('Word thumbnails strip duplicated @font-face styles and transient highlight classes, and PDF tolerates missing scroller',async t=>{
+  const page = await setup(t);
+  await page.evaluate(()=>{
+    const styled='<div class="word-pages"><div class="word-page"><svg width="400" height="600"><style>@font-face{font-family:"Heavy";src:url(data:font/otf;base64,AAAA)}</style><style>.kept{fill:#111}</style><text class="office-search-hit office-search-current office-annotation-focus office-has-annotation">Marked</text></svg></div></div>';
+    officeTest.install('document','word','/styled.docx',styled,()=>{},()=>{});
+    mountPages(true);
+  });
+  await painted(page,1);
+  const cloneInfo=await page.evaluate(()=>{
+    const svg=document.querySelector('#gallery svg');
+    const styles=[...svg.querySelectorAll('style')].map(s=>s.textContent);
+    const text=svg.querySelector('text');
+    return {
+      styles,
+      classes:[...text.classList],
+    };
+  });
+  assert.equal(cloneInfo.styles.some(s=>s.includes('@font-face')),false);
+  assert.equal(cloneInfo.styles.some(s=>s.includes('.kept')),true);
+  assert.deepEqual(cloneInfo.classes,[]);
+  // Mounting PDF thumbnails without .pdf-container must not throw on null scroller.
+  await page.evaluate(()=>{
+    const host=document.getElementById('document');
+    host.innerHTML='';
+    host.__officeViewerPdf={alive:true,doc:{numPages:1,getPage:()=>new Promise(()=>{})},viewer:{currentPageNumber:1},bus:{on(){},off(){}}};
+    pageModule.mount(host,document.getElementById('gallery'),{kind:'pdf',key:'/no-scroller',enabled:false,systemFonts:false});
+    host.__officeViewerPageThumbnails?.dispose();
+  });
+});

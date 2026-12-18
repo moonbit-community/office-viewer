@@ -44,9 +44,21 @@ priv struct CellPointer {
 }
 
 ///|
+priv struct TouchCellTap {
+  cell : @dom.Element
+  table : @dom.Element
+  bounds : CellBounds
+  pointer_id : Int32
+  start_x : Double
+  start_y : Double
+  mut moved : Bool
+}
+
+///|
 priv enum SurfacePointer {
   WordPointer
   ExcelPointer(CellPointer)
+  ExcelTouchTap(TouchCellTap)
 }
 
 ///|
@@ -66,9 +78,11 @@ priv struct SurfaceRuntime {
   lazy_sheet_order : Array[String]
   mut lazy_styles : Json
   mut lazy_query : String
+  mut applied_search_query : String
   mut lazy_search_active : (String, Int32, Int32)?
   mut alive : Bool
   mut pointer : SurfacePointer?
+  touch_pointers : Map[Int32, Bool]
   mut word_selection_payload : String?
   mut selected_annotation : String?
   mut visible_count : Int32
@@ -129,10 +143,14 @@ fn SurfaceRuntime::dispose(self : SurfaceRuntime) -> Unit {
     return
   }
   self.alive = false
+  call_hook(self.host, "__officeViewerStrokesCleanup")
   call_hook(self.host, "__officeViewerPageThumbnailsCleanup")
   dispose_fit_width(self.id)
   call_hook(self.host, "__officeViewerZoomCleanup")
+  self.host.remove_attribute("data-office-active-sheet")
+  self.host.remove_attribute("data-office-active-sheet-file")
   self.pointer = None
+  self.touch_pointers.clear()
   for sheet in self.lazy_sheets.values() {
     if sheet.frame is Some(frame) {
       @dom.window().cancel_animation_frame(frame)
@@ -176,6 +194,13 @@ pub fn install_surface_interactions(
   guard @dom.document().get_element_by_id(id).to_option() is Some(host) else {
     return
   }
+  let preserved_sheet = if kind == "excel" &&
+    document_file != "" &&
+    attr(host, "data-office-active-sheet-file") == document_file {
+    attr(host, "data-office-active-sheet")
+  } else {
+    ""
+  }
   call_hook(host, "__officeViewerCleanup")
   // Hosts may replace the root node while retaining its id. Retire the
   // registered snapshot even when its callback is on the detached old root.
@@ -184,6 +209,13 @@ pub fn install_surface_interactions(
       call_hook(previous.host, "__officeViewerCleanup")
     }
     previous.dispose()
+  }
+  if preserved_sheet != "" {
+    host.set_attribute("data-office-active-sheet", preserved_sheet)
+    host.set_attribute("data-office-active-sheet-file", document_file)
+  }
+  if attr(host, "data-office-fonts") == "fallback" {
+    host.remove_attribute("data-office-fonts")
   }
   host.set_inner_html(surface_html)
   let runtime : SurfaceRuntime = {
@@ -202,9 +234,11 @@ pub fn install_surface_interactions(
     lazy_sheet_order: [],
     lazy_styles: Json::null(),
     lazy_query: "",
+    applied_search_query: "",
     lazy_search_active: None,
     alive: true,
     pointer: None,
+    touch_pointers: Map([]),
     word_selection_payload: None,
     selected_annotation: None,
     visible_count: 0,

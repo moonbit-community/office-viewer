@@ -68,8 +68,12 @@ fn SurfaceRuntime::set_excel_sheet(
     let active = attr(tab, "data-excel-sheet-tab") == sheet
     toggle_class(tab, "is-active", active)
     tab.set_attribute("aria-selected", active.to_string())
+    if active {
+      scroll_tab_into_view(tab)
+    }
   }
   self.host.set_attribute("data-office-active-sheet", sheet)
+  self.host.set_attribute("data-office-active-sheet-file", self.document_file)
   for cell in all(self.host, "td.office-cell-selected, td.office-cell-active") {
     toggle_class(cell, "office-cell-selected", false)
     toggle_class(cell, "office-cell-active", false)
@@ -84,6 +88,9 @@ fn SurfaceRuntime::set_excel_sheet(
     rail.set_scroll_top(0.0)
   }
   self.schedule_layout()
+  if width_fits.get(self.id) is Some(fit) {
+    fit.schedule()
+  }
 }
 
 ///|
