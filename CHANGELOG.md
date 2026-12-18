@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.4
+
+- Upgrade `moonbitlang/pagelayout` to `0.9.2` and `moonbitlang/docx2html` to
+  `0.8.2`: PowerPoint previews now render `bentConnector4/5`,
+  `curvedConnector4/5`, and `AutoShape` connectors, with ZIP/XML/SVG/font
+  security and DoS hardening.
+- Collapse layout limitation warnings into `<details>` and theme warning
+  banners via `--office-warning-{bg,border,fg}` CSS variables.
+- Harden Excel formula preview normalization (preserving cached Excel values
+  for unsupported functions and detecting dynamic-array / defined-name spills),
+  virtual Excel search/selection/fit-width, PPTX speaker notes and font caching,
+  touch pinch/scroll gesture recovery, and page thumbnail cleanup.
+
 ## 0.3.3
 
 - Upgrade `moonbitlang/pagelayout` to `0.9.1`: PowerPoint previews now render
