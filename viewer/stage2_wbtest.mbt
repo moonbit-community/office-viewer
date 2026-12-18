@@ -285,3 +285,28 @@ test "Word SVG text decoration uses zero-copy slicing accurately across fragment
   )
   assert_true(decorated.contains("x=\"30\">Gamma</text></svg>"))
 }
+
+///|
+test "layout limitation banner is collapsed by default and uses CSS custom properties" {
+  let html = render_warning_html([
+    "limitation A", "limitation B", "limitation A",
+  ])
+  assert_true(html.has_prefix("<details class=\"office-render-warning\""))
+  assert_false(html.contains("<details class=\"office-render-warning\" open"))
+  assert_true(
+    html.contains("This preview has layout limitations (3)</summary>"),
+  )
+  assert_true(html.contains("var(--office-warning-bg,"))
+  assert_true(html.contains("var(--office-warning-fg,"))
+  assert_true(html.contains("var(--office-warning-border,"))
+  assert_true(html.contains("<li>limitation A (2)</li>"))
+  assert_true(html.contains("<li>limitation B (1)</li>"))
+  guard render_document("slides.pptx", "/demo/slides.pptx", pptx_fixture())
+    is Ok(rendered) else {
+    fail("expected PPTX fixture to render")
+  }
+  assert_true(
+    rendered.surface_html.contains("class=\"office-font-substitutions\""),
+  )
+  assert_true(rendered.surface_html.contains("var(--office-warning-bg,"))
+}

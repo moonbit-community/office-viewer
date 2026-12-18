@@ -672,10 +672,10 @@ pub fn render_document(
         output.write_string(render_warning_html(limitations))
         if !substitutions.is_empty() {
           output.write_string(
-            "<details class=\"office-font-substitutions\" style=\"margin:0 0 12px;padding:8px 12px;border:1px solid #e6c577;background:#fff9ed;color:#6e4c17;font:12px/1.5 system-ui,sans-serif;overflow-wrap:anywhere\"><summary>Font substitutions (\{layout.font_substitutions.length()})</summary>",
+            "<details class=\"office-font-substitutions\" style=\"margin:0 0 12px;padding:8px 12px;border:1px solid var(--office-warning-border,#e6c577);background:var(--office-warning-bg,#fff9ed);color:var(--office-warning-fg,#6e4c17);border-radius:6px;font:12px/1.5 system-ui,sans-serif;overflow-wrap:anywhere\"><summary style=\"cursor:pointer;font-weight:600\">Font substitutions (\{layout.font_substitutions.length()})</summary><div style=\"margin-top:6px\">",
           )
           output.write_string(@xlsx2html.escape_html(substitutions))
-          output.write_string("</details>")
+          output.write_string("</div></details>")
         }
         output.write_string("<div class=\"word-pages pptx-pages\">")
         let seen_fonts : Map[String, Bool] = Map([])
