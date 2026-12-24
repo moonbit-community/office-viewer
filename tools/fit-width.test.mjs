@@ -167,3 +167,92 @@ test('two-finger touch pinch zooms while single-finger touch leaves scrolling un
   await frame(page);
   assert.equal(await page.evaluate(()=>zoomEvents.length),0,'re-seeding after 3->2 lift must not jump zoom');
 });
+
+test('continuous PPTX wheel pinch previews with GPU transform and commits once on settle', async t => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  t.after(() => page.close());
+  await page.setContent(`<style>${styles} #document {width:900px;height:700px;overflow:auto;padding:12px;box-sizing:border-box}</style><div id="document" class="word-surface office-viewer-surface"></div>`);
+  await page.addScriptTag({ content: runtime });
+  await page.evaluate(() => {
+    window.zoomEvents = [];
+    const lines = Array.from({ length: 20 }, (_, i) =>
+      `<path d="M20 ${20 + i * 16}L700 ${20 + i * 16}" fill="none" stroke="#999" stroke-width="0.4"/>`
+    ).join('');
+    const slides = Array.from({ length: 5 }, (_, i) =>
+      `<article class="word-page pptx-slide" data-page="${i + 1}"><svg width="720" height="405" viewBox="0 0 720 405">${lines}<text x="20" y="60">Slide ${i + 1}</text></svg></article>`
+    ).join('');
+    officeTest.install('document', 'pptx', '/deck.pptx', `<div class="word-pages pptx-pages">${slides}</div>`, () => {}, () => {});
+    officeTest.prepareFonts('document');
+    officeTest.zoom('document', 1.0);
+    officeTest.pinch('document', 'pptx', 10, 200, zoom => zoomEvents.push(zoom));
+  });
+  await frame(page);
+  // Burst 10 consecutive Ctrl+wheel events spaced 16ms apart.
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => {
+      document.getElementById('document').dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -6, ctrlKey: true, cancelable: true, clientX: 300, clientY: 250 })
+      );
+    });
+    await page.waitForTimeout(16);
+  }
+  const mid = await page.evaluate(() => {
+    const host = document.getElementById('document');
+    const pages = host.querySelector('.word-pages');
+    return {
+      pinchActive: Boolean(host.__officePinchActive),
+      transform: pages.style.transform,
+      cssZoom: host.style.getPropertyValue('--office-zoom'),
+      eventCount: zoomEvents.length,
+    };
+  });
+  assert.equal(mid.pinchActive, true);
+  assert.match(mid.transform, /^translate3d\(.+\) scale\(.+\)$/);
+  assert.equal(mid.cssZoom, '1', 'CSS zoom stays untouched while GPU preview is active');
+  assert.equal(mid.eventCount, 1, 'only the leading-edge zoom event fires mid-gesture');
+
+  // External host echo of the leading zoom must not cancel the active preview.
+  await page.evaluate(() => officeTest.zoom('document', zoomEvents[0] / 100));
+  assert.equal(await page.evaluate(() => Boolean(document.getElementById('document').__officePinchActive)), true);
+
+  // After settle, GPU transform clears, CSS zoom commits, and hairlines stay valid.
+  await page.waitForTimeout(220);
+  const settled = await page.evaluate(() => {
+    const host = document.getElementById('document');
+    const pages = host.querySelector('.word-pages');
+    const path = host.querySelector('.pptx-slide svg path[stroke-width]');
+    return {
+      pinchActive: Boolean(host.__officePinchActive),
+      transform: pages.style.transform,
+      cssZoom: Number(host.style.getPropertyValue('--office-zoom')),
+      lastZoom: zoomEvents.at(-1),
+      eventCount: zoomEvents.length,
+      strokeWidth: parseFloat(path.style.strokeWidth),
+      scale: path.getScreenCTM().d,
+      ratio: devicePixelRatio,
+    };
+  });
+  assert.equal(settled.pinchActive, false);
+  assert.equal(settled.transform, '');
+  assert.equal(settled.eventCount, 2, 'leading + settle commit only');
+  assert.ok(settled.lastZoom > 170);
+  assert.ok(Math.abs(settled.cssZoom * 100 - settled.lastZoom) < 0.01);
+  assert.ok(Math.abs(settled.strokeWidth * settled.scale * settled.ratio - Math.max(0.4 * settled.scale * settled.ratio, 1)) < 1e-6);
+
+  // External zoom with a different target cancels an in-flight preview cleanly.
+  await page.evaluate(() => {
+    document.getElementById('document').dispatchEvent(
+      new WheelEvent('wheel', { deltaY: -10, ctrlKey: true, cancelable: true, clientX: 300, clientY: 250 })
+    );
+  });
+  await frame(page);
+  await page.evaluate(() => officeTest.zoom('document', 0.8));
+  const cancelled = await page.evaluate(() => ({
+    pinchActive: Boolean(document.getElementById('document').__officePinchActive),
+    transform: document.querySelector('.word-pages').style.transform,
+    cssZoom: document.getElementById('document').style.getPropertyValue('--office-zoom'),
+  }));
+  assert.equal(cancelled.pinchActive, false);
+  assert.equal(cancelled.transform, '');
+  assert.equal(cancelled.cssZoom, '0.8');
+});

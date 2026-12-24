@@ -20,10 +20,82 @@ extern "js" fn browser_number(value : String) -> Double = "value => Number(value
 extern "js" fn css_pixels(value : String) -> Double = "value => parseFloat(value) || 0"
 
 ///|
+extern "js" fn inline_style(node : @dom.Element, name : String) -> String = "(node, name) => node.style.getPropertyValue(name)"
+
+///|
+extern "js" fn remove_style(node : @dom.Element, name : String) = "(node, name) => { node.style.removeProperty(name); }"
+
+///|
+extern "js" fn set_timeout(callback : () -> Unit, ms : Int32) -> Int32 = "(callback, ms) => setTimeout(callback, ms)"
+
+///|
+extern "js" fn clear_timeout(id : Int32) = "id => clearTimeout(id)"
+
+///|
 extern "js" fn pdf_current_zoom(host : @dom.Element) -> @js.Nullable[Double] =
   #| host => {
   #|   const session = host.__officeViewerPdf;
   #|   return session?.alive && session.doc && session.viewer.pagesCount ? session.viewer.currentScale * 100 : null;
+  #| }
+
+///|
+extern "js" fn pdf_viewer_element(
+  host : @dom.Element,
+) -> @js.Nullable[@dom.Element] =
+  #| host => {
+  #|   const session = host.__officeViewerPdf;
+  #|   return session?.alive && session.doc && session.viewer.pagesCount ? session.viewer.viewer : null;
+  #| }
+
+///|
+extern "js" fn pdf_commit_zoom(
+  host : @dom.Element,
+  target : @dom.Element,
+  container : @dom.Element,
+  zoom : Int32,
+  x : Double,
+  y : Double,
+) =
+  #| (host, target, container, zoom, x, y) => {
+  #|   const viewer = host.__officeViewerPdf?.viewer;
+  #|   if (!viewer?.pagesCount) {
+  #|     target.style.removeProperty("transform");
+  #|     target.style.removeProperty("transform-origin");
+  #|     target.style.removeProperty("will-change");
+  #|     return;
+  #|   }
+  #|   const pages = target.querySelectorAll(".page");
+  #|   let anchor = null;
+  #|   for (const page of pages) {
+  #|     const r = page.getBoundingClientRect();
+  #|     if (r.top <= y && r.bottom >= y) { anchor = page; break; }
+  #|   }
+  #|   if (!anchor) {
+  #|     const cb = container.getBoundingClientRect();
+  #|     for (const page of pages) {
+  #|       const r = page.getBoundingClientRect();
+  #|       if (r.bottom >= cb.top && r.top <= cb.bottom) { anchor = page; break; }
+  #|     }
+  #|   }
+  #|   const before = anchor ? anchor.getBoundingClientRect() : null;
+  #|   const fx = before && before.width > 0 ? (x - before.left) / before.width : 0.5;
+  #|   const fy = before && before.height > 0 ? (y - before.top) / before.height : 0.5;
+  #|   target.style.removeProperty("transform");
+  #|   target.style.removeProperty("transform-origin");
+  #|   target.style.removeProperty("will-change");
+  #|   const current = viewer.currentScale;
+  #|   if (current > 0 && Math.abs(current * 100 - zoom) > 0.01) {
+  #|     viewer.updateScale({
+  #|       scaleFactor: (zoom / 100) / current,
+  #|       drawingDelay: -1,
+  #|     });
+  #|   }
+  #|   if (anchor && before) {
+  #|     const after = anchor.getBoundingClientRect();
+  #|     container.scrollLeft += (after.left + fx * after.width) - x;
+  #|     container.scrollTop += (after.top + fy * after.height) - y;
+  #|     viewer.update();
+  #|   }
   #| }
 
 ///|

@@ -396,7 +396,17 @@ class PdfSession {
       // The initial call follows pagesinit, before the ready marker is set.
       if (!this.viewer.pagesCount) return;
     }
-    if (rescale && Math.abs(this.viewer.currentScale * 100 - zoom) > 0.51) this.viewer.currentScaleValue = String(zoom / 100);
+    if (rescale && !this.host.__officePinchActive && Math.abs(this.viewer.currentScale * 100 - zoom) > 0.51) {
+      const current = this.viewer.currentScale;
+      if (typeof this.viewer.updateScale === "function" && current > 0) {
+        this.viewer.updateScale({
+          scaleFactor: (zoom / 100) / current,
+          drawingDelay: 120,
+        });
+      } else {
+        this.viewer.currentScaleValue = String(zoom / 100);
+      }
+    }
     if (this.query !== query) {
       this.query = query;
       this.findAgain(false, "");

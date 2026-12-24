@@ -212,3 +212,21 @@ test("cancelled or retired PDF drags do not queue selection previews", async t =
   await flushTimers();
   assert.equal(captures, 1);
 });
+
+test("PDF apply defers redraw via updateScale and skips rescaling during active pinch", async t => {
+  const { session } = await fixture(t, 800);
+  const calls = [];
+  session.viewer.updateScale = opts => {
+    calls.push(opts);
+    session.viewer.currentScale = Math.round(session.viewer.currentScale * opts.scaleFactor * 100) / 100;
+  };
+  session.apply(150, "");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].drawingDelay, 120);
+  assert.equal(session.viewer.currentScale, 1.5);
+  session.host.__officePinchActive = true;
+  session.apply(120, "");
+  assert.equal(calls.length, 1, "active pinch preview must not be overridden by host apply()");
+  assert.equal(session.viewer.currentScale, 1.5);
+  session.host.__officePinchActive = false;
+});

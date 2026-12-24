@@ -32,6 +32,7 @@ fn WidthFit::schedule(self : WidthFit) -> Unit {
 fn WidthFit::apply(self : WidthFit) -> Unit {
   let host = self.host
   let host_id = self.id
+  cancel_active_pinch(host)
   let current = browser_number(computed_style(host, "--office-zoom"))
   let current = if current > 0 { current } else { 1.0 }
   let mut is_virtual_excel = false

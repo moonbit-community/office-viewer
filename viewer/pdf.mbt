@@ -177,10 +177,12 @@ extern "js" fn pdf_control(
   value : String,
 ) =
   #| (id, operation, value) => {
-  #|   const session = document.getElementById(id)?.__officeViewerPdf;
+  #|   const host = document.getElementById(id);
+  #|   const session = host?.__officeViewerPdf;
   #|   if (!session?.alive) return;
   #|   if (operation === "password") { session.passwordReply?.(value); session.passwordReply = null; return; }
   #|   if (!session.doc || !session.viewer.pagesCount) return;
+  #|   if (operation === "rotation" || operation === "fit" || operation === "fit-page") host.__officePinchCancel?.();
   #|   if (operation === "page") session.viewer.currentPageNumber = Math.max(1, Math.min(session.doc.numPages, Number(value) || 1));
   #|   if (operation === "rotation") session.viewer.pagesRotation = ((Number(value) % 360) + 360) % 360;
   #|   if (operation === "fit") session.viewer.currentScaleValue = "page-width";

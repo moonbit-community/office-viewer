@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.5
+
+- Use two-phase GPU-composited `transform` preview during Word, PowerPoint, and
+  PDF pinch / Ctrl+wheel zoom gestures, committing CSS `zoom` / PDF.js scale
+  once on settle (`touchend` or debounce) while preserving cursor-anchored
+  scroll alignment.
+- Temporarily cull off-screen Word/PowerPoint pages with
+  `content-visibility: hidden` (keeping card dimensions locked) during active
+  pinch previews so Blink's SVG text layout stays bounded to visible pages.
+- Eliminate layout thrashing in `adjust_presentation_strokes` by caching parsed
+  hairline descriptors and separating read-only `getScreenCTM()` measurements
+  from write-only style updates, and coalesce resize listeners with
+  `requestAnimationFrame`.
+- Route PDF `apply()` zoom updates through `PDFViewer.updateScale` with
+  `drawingDelay: 120` and ignore host rescaling while an interactive pinch
+  preview is active.
+
 ## 0.3.4
 
 - Upgrade `moonbitlang/pagelayout` to `0.9.2` and `moonbitlang/docx2html` to

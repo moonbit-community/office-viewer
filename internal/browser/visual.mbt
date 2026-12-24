@@ -1,8 +1,13 @@
 ///|
-pub fn set_surface_zoom(id : String, zoom : Double) -> Unit {
-  if @dom.document().get_element_by_id(id).to_option() is Some(host) {
-    style(host, "--office-zoom", zoom.to_string())
-    adjust_presentation_strokes(host)
+fn apply_surface_zoom_direct(host : @dom.Element, zoom : Double) -> Unit {
+  let id = attr(host, "id")
+  let next_zoom = zoom.to_string()
+  let changed = inline_style(host, "--office-zoom") != next_zoom
+  if changed {
+    style(host, "--office-zoom", next_zoom)
+  }
+  adjust_presentation_strokes(host)
+  if changed {
     if surfaces.get(id) is Some(runtime) {
       if !runtime.lazy_sheets.is_empty() {
         for sheet in runtime.lazy_sheets.values() {
@@ -14,6 +19,16 @@ pub fn set_surface_zoom(id : String, zoom : Double) -> Unit {
       runtime.layout_excel_objects()
     }
     call_hook(host, "__officeLayoutAnnotations")
+  }
+}
+
+///|
+pub fn set_surface_zoom(id : String, zoom : Double) -> Unit {
+  if @dom.document().get_element_by_id(id).to_option() is Some(host) {
+    if handle_external_surface_zoom(host, zoom) {
+      return
+    }
+    apply_surface_zoom_direct(host, zoom)
   }
 }
 
