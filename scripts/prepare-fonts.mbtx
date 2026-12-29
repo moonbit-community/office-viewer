@@ -1,0 +1,687 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf16",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+struct FontFace {
+  file : String
+  family : String
+  name : String
+  subfamily : String
+  postscript : String
+  license : String
+  copyright : String
+}
+
+///|
+let required_tables : Array[String] = [
+  "cmap", "head", "hhea", "hmtx", "maxp", "OS/2", "post", "glyf", "loca",
+]
+
+///|
+let font_checksum : UInt32 = 0xB1B0AFBAU
+
+///|
+fn font_faces() -> Array[FontFace] {
+  let styles : Array[(String, String)] = [
+    ("Regular", "Regular"),
+    ("Bold", "Bold"),
+    ("Italic", "Italic"),
+    ("BoldItalic", "Bold Italic"),
+  ]
+  let liberation_copyright = "Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation."
+  let families : Array[(String, String, String, String, String)] = [
+    (
+      "Carlito", "Carlito", "Office Viewer Sans", "Carlito-OFL.txt", "Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name \"Carlito\"",
+    ),
+    (
+      "LiberationSans", "Liberation Sans", "Office Viewer Sans Alt", "Liberation-LICENSE.txt",
+      liberation_copyright,
+    ),
+    (
+      "LiberationSerif", "Liberation Serif", "Office Viewer Serif", "Liberation-LICENSE.txt",
+      liberation_copyright,
+    ),
+    (
+      "LiberationMono", "Liberation Mono", "Office Viewer Mono", "Liberation-LICENSE.txt",
+      liberation_copyright,
+    ),
+  ]
+  let faces : Array[FontFace] = []
+  for family_spec in families {
+    let (stem, family, name, license, copyright) = family_spec
+    let compact_name = name.replace_all(old=" ", new="")
+    for style in styles {
+      let (suffix, subfamily) = style
+      faces.push({
+        file: "\{stem}-\{suffix}.ttf",
+        family,
+        name,
+        subfamily,
+        postscript: "\{compact_name}-\{suffix}",
+        license,
+        copyright,
+      })
+    }
+  }
+  faces.push({
+    file: "NotoSansSC-Regular.ttf",
+    family: "Noto Sans SC",
+    name: "Office Viewer CJK",
+    subfamily: "Regular",
+    postscript: "OfficeViewerCJK-Regular",
+    license: "NotoSansSC-OFL.txt",
+    copyright: "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'",
+  })
+  faces
+}
+
+///|
+fn align4(size : Int32) -> Int32 {
+  (size + 3) / 4 * 4
+}
+
+///|
+fn read_u16_be(bytes : BytesView, offset : Int32) -> Int32 {
+  ((bytes[offset].to_int() & 0xFF) << 8) | (bytes[offset + 1].to_int() & 0xFF)
+}
+
+///|
+fn read_u32_be(bytes : BytesView, offset : Int32) -> UInt32 {
+  (bytes[offset].to_uint() << 24) |
+  (bytes[offset + 1].to_uint() << 16) |
+  (bytes[offset + 2].to_uint() << 8) |
+  bytes[offset + 3].to_uint()
+}
+
+///|
+fn read_i32_be(bytes : BytesView, offset : Int32) -> Int32 {
+  read_u32_be(bytes, offset).reinterpret_as_int()
+}
+
+///|
+fn write_u16_be(buf : FixedArray[Byte], offset : Int32, value : Int32) -> Unit {
+  buf[offset] = ((value >> 8) & 0xFF).to_byte()
+  buf[offset + 1] = (value & 0xFF).to_byte()
+}
+
+///|
+fn write_u32_be(buf : FixedArray[Byte], offset : Int32, value : UInt32) -> Unit {
+  buf[offset] = ((value >> 24) & 0xFFU).to_byte()
+  buf[offset + 1] = ((value >> 16) & 0xFFU).to_byte()
+  buf[offset + 2] = ((value >> 8) & 0xFFU).to_byte()
+  buf[offset + 3] = (value & 0xFFU).to_byte()
+}
+
+///|
+fn read_ascii4(bytes : BytesView, offset : Int32) -> String {
+  let sb = StringBuilder(capacity=4)
+  for i in 0..<4 {
+    sb.write_char(Int32::unsafe_to_char(bytes[offset + i].to_int() & 0xFF))
+  }
+  sb.to_string()
+}
+
+///|
+fn checksum(bytes : BytesView) -> UInt32 {
+  let mut sum : UInt32 = 0U
+  let len = bytes.length()
+  let mut offset = 0
+  while offset + 4 <= len {
+    sum = sum + read_u32_be(bytes, offset)
+    offset += 4
+  }
+  let mut tail : UInt32 = 0U
+  for index = 0; offset + index < len; index = index + 1 {
+    tail = tail | (bytes[offset + index].to_uint() << (24 - index * 8))
+  }
+  sum + tail
+}
+
+///|
+fn checksum_head(bytes : BytesView) -> UInt32 {
+  let mut sum : UInt32 = 0U
+  let len = bytes.length()
+  let mut offset = 0
+  while offset + 4 <= len {
+    if offset != 8 {
+      sum = sum + read_u32_be(bytes, offset)
+    }
+    offset += 4
+  }
+  let mut tail : UInt32 = 0U
+  for index = 0; offset + index < len; index = index + 1 {
+    tail = tail | (bytes[offset + index].to_uint() << (24 - index * 8))
+  }
+  sum + tail
+}
+
+///|
+fn zero_head_checksum(bytes : BytesView) -> Bytes {
+  let arr = FixedArray::makei(bytes.length(), i => {
+    if i >= 8 && i < 12 {
+      b'\x00'
+    } else {
+      bytes[i]
+    }
+  })
+  Bytes::from_array(arr)
+}
+
+///|
+fn font_tables(bytes : Bytes) -> Map[String, BytesView] raise {
+  let view = bytes[:]
+  if bytes.length() < 12 || read_u32_be(view, 0) != 0x00010000U {
+    fail("Expected a single TrueType font")
+  }
+  let count = read_u16_be(view, 4)
+  let directory_end = 12 + count * 16
+  if count == 0 || directory_end > bytes.length() {
+    fail("Invalid font directory")
+  }
+  let tables : Map[String, BytesView] = Map([])
+  for index in 0..<count {
+    let record = 12 + index * 16
+    let tag = read_ascii4(view, record)
+    let offset = read_u32_be(view, record + 8).reinterpret_as_int()
+    let length = read_u32_be(view, record + 12).reinterpret_as_int()
+    if tables.contains(tag) ||
+      offset < 0 ||
+      length < 0 ||
+      offset % 4 != 0 ||
+      offset < directory_end ||
+      offset + length > bytes.length() {
+      fail("Invalid font table: \{tag}")
+    }
+    tables[tag] = view[offset:offset + length]
+  }
+  for tag in required_tables {
+    if !tables.contains(tag) {
+      fail("Missing font table: \{tag}")
+    }
+  }
+  match tables.get("head") {
+    Some(head) if head.length() >= 54 => ()
+    _ => fail("Invalid font header")
+  }
+  tables
+}
+
+///|
+fn format_revision(fixed_16_16 : Int32) -> String {
+  let neg = fixed_16_16 < 0
+  let abs64 : Int64 = if neg {
+    -fixed_16_16.to_int64()
+  } else {
+    fixed_16_16.to_int64()
+  }
+  let scaled = (abs64 * 1000L + 32768L) / 65536L
+  let whole = scaled / 1000L
+  let frac = (scaled % 1000L).to_string().pad_start(3, '0')
+  if neg && scaled != 0L {
+    "-\{whole}.\{frac}"
+  } else {
+    "\{whole}.\{frac}"
+  }
+}
+
+///|
+fn naming_table(face : FontFace, revision_raw : Int32) -> Bytes {
+  let version = format_revision(revision_raw)
+  let names : Array[(Int32, String)] = [
+    (0, face.copyright),
+    (1, face.name),
+    (2, face.subfamily),
+    (3, "\{version};OfficeViewer;\{face.postscript}"),
+    (4, "\{face.name} \{face.subfamily}"),
+    (5, "Version \{version}"),
+    (6, face.postscript),
+    (
+      10,
+      "Modified from \{face.family} font programs for Office Viewer. Glyphs and metrics are unchanged; naming metadata and checksums are rebuilt.",
+    ),
+    (
+      13,
+      "Licensed under the SIL Open Font License 1.1. See LICENSES/\{face.license} for the full license, original copyright and Reserved Font Name notices.",
+    ),
+    (14, "https://openfontlicense.org/open-font-license-official-text/"),
+  ]
+  let strings : Array[Bytes] = []
+  let mut total_strings = 0
+  for pair in names {
+    let encoded = @utf16.encode(pair.1, endianness=Big)
+    total_strings += encoded.length()
+    strings.push(encoded)
+  }
+  let storage = 6 + names.length() * 12
+  let buf = @buffer.Buffer(capacity=storage + total_strings)
+  buf.write_uint16_be(0U.to_uint16())
+  buf.write_uint16_be(names.length().to_uint16())
+  buf.write_uint16_be(storage.to_uint16())
+  let mut offset = 0
+  for index, pair in names {
+    let (id, _) = pair
+    let encoded = strings[index]
+    buf.write_uint16_be(3U.to_uint16()) // Windows
+    buf.write_uint16_be(1U.to_uint16()) // Unicode BMP, UTF-16BE
+    buf.write_uint16_be(0x0409U.to_uint16()) // English (US)
+    buf.write_uint16_be(id.to_uint16())
+    buf.write_uint16_be(encoded.length().to_uint16())
+    buf.write_uint16_be(offset.to_uint16())
+    offset += encoded.length()
+  }
+  for encoded in strings {
+    buf.write_bytesview(encoded[:])
+  }
+  buf.to_bytes()
+}
+
+///|
+fn validate_font(bytes : Bytes, face : FontFace) -> Unit raise {
+  let tables = font_tables(bytes)
+  let names = match tables.get("name") {
+    Some(n) if n.length() >= 6 => n
+    _ => fail("\{face.file}: missing name table")
+  }
+  let count = read_u16_be(names, 2)
+  let storage = read_u16_be(names, 4)
+  if read_u16_be(names, 0) != 0 ||
+    storage < 6 + count * 12 ||
+    storage > names.length() {
+    fail("\{face.file}: invalid name table")
+  }
+  let values : Map[Int32, String] = Map([])
+  for index in 0..<count {
+    let record = 6 + index * 12
+    let length = read_u16_be(names, record + 8)
+    let offset = storage + read_u16_be(names, record + 10)
+    if length % 2 != 0 || offset + length > names.length() {
+      fail("\{face.file}: invalid font name")
+    }
+    if read_u16_be(names, record) == 3 &&
+      read_u16_be(names, record + 2) == 1 &&
+      read_u16_be(names, record + 4) == 0x0409 {
+      let decoded = @utf16.decode(names[offset:offset + length], endianness=Big)
+      values[read_u16_be(names, record + 6)] = decoded
+    }
+  }
+  let license_ok = match values.get(13) {
+    Some(v) => v.contains("SIL Open Font License 1.1")
+    None => false
+  }
+  if values.get(0) != Some(face.copyright) ||
+    values.get(1) != Some(face.name) ||
+    values.get(2) != Some(face.subfamily) ||
+    values.get(4) != Some("\{face.name} \{face.subfamily}") ||
+    values.get(6) != Some(face.postscript) ||
+    !license_ok {
+    fail("\{face.file}: font naming does not match the exported face")
+  }
+  let view = bytes[:]
+  if checksum(view) != font_checksum {
+    fail("\{face.file}: invalid font checksum")
+  }
+  let table_count = read_u16_be(view, 4)
+  for index in 0..<table_count {
+    let record = 12 + index * 16
+    let tag = read_ascii4(view, record)
+    let table = match tables.get(tag) {
+      Some(t) => t
+      None => fail("\{face.file}: missing \{tag} table")
+    }
+    let expected = read_u32_be(view, record + 4)
+    let actual = if tag == "head" {
+      checksum_head(table)
+    } else {
+      checksum(table)
+    }
+    if actual != expected {
+      fail("\{face.file}: invalid \{tag} checksum")
+    }
+  }
+}
+
+///|
+fn floor_log2(n : Int32) -> Int32 {
+  let mut exp = 0
+  let mut value = n
+  while value > 1 {
+    value = value >> 1
+    exp += 1
+  }
+  exp
+}
+
+///|
+// PDF font programs omit naming metadata. Use distinct names for the modified
+// OFL fonts, retaining the original notices and font programs. CSS aliases and
+// filenames remain lookup keys for the existing pagelayout substitution map.
+fn prepare_font(bytes : Bytes, face : FontFace) -> Bytes raise {
+  let tables = font_tables(bytes)
+  let head_view = tables.get("head").unwrap()
+  let names = naming_table(face, read_i32_be(head_view, 4))
+  if tables.get("name") == Some(names[:]) {
+    validate_font(bytes, face)
+    return bytes
+  }
+  let head = zero_head_checksum(head_view)
+  tables["head"] = head[:]
+  tables["name"] = names[:]
+  let entries : Array[(String, BytesView)] = []
+  for tag, table in tables {
+    entries.push((tag, table))
+  }
+  entries.sort_by((a, b) => a.0.compare(b.0))
+  let count = entries.length()
+  let header_size = 12 + count * 16
+  let mut total_size = header_size
+  for entry in entries {
+    total_size += align4(entry.1.length())
+  }
+  let buf = @buffer.Buffer(capacity=total_size)
+  buf.write_uint_be(0x00010000U)
+  buf.write_uint16_be(count.to_uint16())
+  let exponent = floor_log2(count)
+  let search_range = (1 << exponent) * 16
+  buf.write_uint16_be(search_range.to_uint16())
+  buf.write_uint16_be(exponent.to_uint16())
+  buf.write_uint16_be((count * 16 - search_range).to_uint16())
+  let mut offset = header_size
+  let mut head_offset = -1
+  for entry in entries {
+    let (tag, table) = entry
+    for i in 0..<4 {
+      buf.write_byte(tag[i].to_byte())
+    }
+    buf.write_uint_be(checksum(table))
+    buf.write_uint_be(offset.reinterpret_as_uint())
+    buf.write_uint_be(table.length().reinterpret_as_uint())
+    if tag == "head" {
+      head_offset = offset
+    }
+    offset += align4(table.length())
+  }
+  for entry in entries {
+    let table = entry.1
+    buf.write_bytesview(table)
+    let pad = align4(table.length()) - table.length()
+    for _ in 0..<pad {
+      buf.write_byte(b'\x00')
+    }
+  }
+  let raw = buf.to_bytes()
+  let adjustment = font_checksum - checksum(raw[:])
+  let output = FixedArray::makei(raw.length(), i => raw[i])
+  write_u32_be(output, head_offset + 8, adjustment)
+  let result = Bytes::from_array(output)
+  validate_font(result, face)
+  result
+}
+
+///|
+// Read tables independently of the preparer so a directory-writing bug cannot
+// make the preservation assertion pass by changing both sides of the check.
+fn raw_tables(bytes : Bytes) -> Map[String, BytesView] {
+  let view = bytes[:]
+  let result : Map[String, BytesView] = Map([])
+  let count = read_u16_be(view, 4)
+  for index in 0..<count {
+    let record = 12 + index * 16
+    let tag = read_ascii4(view, record)
+    let offset = read_u32_be(view, record + 8).reinterpret_as_int()
+    let length = read_u32_be(view, record + 12).reinterpret_as_int()
+    result[tag] = view[offset:offset + length]
+  }
+  result
+}
+
+///|
+fn without_names(bytes : Bytes) -> Bytes {
+  if !raw_tables(bytes).contains("name") {
+    return bytes
+  }
+  let result = FixedArray::makei(bytes.length(), i => bytes[i])
+  let view = bytes[:]
+  let count = read_u16_be(view, 4)
+  let mut kept = 0
+  for index in 0..<count {
+    let record = 12 + index * 16
+    if read_ascii4(view, record) != "name" {
+      let dst = 12 + kept * 16
+      for b in 0..<16 {
+        result[dst + b] = bytes[record + b]
+      }
+      kept += 1
+    }
+  }
+  write_u16_be(result, 4, kept)
+  Bytes::from_array(result)
+}
+
+///|
+async fn run_tests(directory : String) -> Unit {
+  let faces = font_faces()
+  let forbidden_names = [
+    "Carlito", "Liberation", "Arimo", "Tinos", "Cousine", "Source", "Noto",
+  ]
+  // Test 1: all bundled faces contain browser naming metadata, valid checksums and licenses
+  guard faces.length() == 17 else {
+    fail("Expected 17 font faces, got \{faces.length()}")
+  }
+  for face in faces {
+    let font_path = @path.Path(directory)
+      .join(@path.Path(face.file))
+      .to_string()
+    let bytes = @fs.read_binary(font_path)
+    guard raw_tables(bytes).contains("name") else {
+      fail("\{face.file} must include its name table")
+    }
+    validate_font(bytes, face)
+    for forbidden in forbidden_names {
+      if face.name.contains(forbidden) {
+        fail("modified font names must not reuse upstream names: \{face.name}")
+      }
+    }
+    let license_path = @path.Path(directory)
+      .join(@path.Path("LICENSES"))
+      .join(@path.Path(face.license))
+      .to_string()
+    let license_bytes = @fs.read_binary(license_path)
+    guard license_bytes.length() > 0 else {
+      fail("Empty license file: \{face.license}")
+    }
+  }
+  println(
+    "PASS: all bundled faces contain browser naming metadata, valid checksums and licenses",
+  )
+
+  // Test 2: preparing PDF font programs preserves every glyph and metric table
+  for face in faces {
+    let font_path = @path.Path(directory)
+      .join(@path.Path(face.file))
+      .to_string()
+    let bytes = @fs.read_binary(font_path)
+    let input = without_names(bytes)
+    let original = raw_tables(input)
+    let prepared = prepare_font(input, face)
+    let output = raw_tables(prepared)
+    validate_font(prepared, face)
+    guard output.length() == original.length() + 1 else {
+      fail(
+        "\{face.file}: expected \{original.length() + 1} tables, got \{output.length()}",
+      )
+    }
+    for tag, data in original {
+      let actual = match output.get(tag) {
+        Some(t) => t
+        None => fail("\{face.file}: missing table \{tag} after preparation")
+      }
+      if tag == "head" {
+        guard zero_head_checksum(actual) == zero_head_checksum(data) else {
+          fail("\{face.file}: head must remain unchanged")
+        }
+      } else {
+        guard actual == data else {
+          fail("\{face.file}: \{tag} must remain unchanged")
+        }
+      }
+    }
+    guard prepare_font(prepared, face) == prepared else {
+      fail("\{face.file}: repeated preparation must not change the font")
+    }
+  }
+  println(
+    "PASS: preparing PDF font programs preserves every glyph and metric table",
+  )
+
+  // Test 3: invalid font data and corrupted glyph programs fail validation
+  let mut rejected_invalid = false
+  try {
+    let _ = prepare_font(Bytes::make(8, b'\x00'), faces[0])
+  } catch {
+    err =>
+      if err.to_string().contains("TrueType") {
+        rejected_invalid = true
+      } else {
+        fail("Unexpected error for invalid font: \{err}")
+      }
+  }
+  guard rejected_invalid else {
+    fail("Expected prepare_font to reject invalid font data")
+  }
+  let first_path = @path.Path(directory)
+    .join(@path.Path(faces[0].file))
+    .to_string()
+  let prepared_first = prepare_font(
+    without_names(@fs.read_binary(first_path)),
+    faces[0],
+  )
+  let corrupted_arr = FixedArray::makei(prepared_first.length(), i => {
+    prepared_first[i]
+  })
+  let view = prepared_first[:]
+  let count = read_u16_be(view, 4)
+  for index in 0..<count {
+    let record = 12 + index * 16
+    if read_ascii4(view, record) == "glyf" {
+      let glyf_offset = read_u32_be(view, record + 8).reinterpret_as_int()
+      corrupted_arr[glyf_offset] = (corrupted_arr[glyf_offset].to_int() ^ 1).to_byte()
+      break
+    }
+  }
+  let mut rejected_corrupted = false
+  validate_font(Bytes::from_array(corrupted_arr), faces[0]) catch {
+    err =>
+      if err.to_string().contains("checksum") {
+        rejected_corrupted = true
+      } else {
+        fail("Unexpected error for corrupted glyph table: \{err}")
+      }
+  }
+  guard rejected_corrupted else {
+    fail("Expected validate_font to reject corrupted glyph table")
+  }
+  println(
+    "PASS: invalid font data and corrupted glyph programs fail validation",
+  )
+}
+
+///|
+async fn find_default_fonts_dir() -> String {
+  let cwd = match @env.current_dir() {
+    Some(dir) => dir
+    None => fail("Failed to determine current working directory")
+  }
+  let mut dir = @path.Path(cwd).resolve()
+  for ;; {
+    let candidate = dir
+      .join(@path.Path("public"))
+      .join(@path.Path("fonts"))
+      .to_string()
+    if @fs.exists(candidate) {
+      return candidate
+    }
+    let parent = dir.dirname()
+    if parent == dir {
+      return @path.Path(cwd)
+        .join(@path.Path("public"))
+        .join(@path.Path("fonts"))
+        .to_string()
+    }
+    dir = parent
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut check = false
+  let mut test_mode = false
+  let directories : Array[String] = []
+  for i in 1..<args.length() {
+    let arg = args[i]
+    if arg == "--check" {
+      check = true
+    } else if arg == "--test" {
+      test_mode = true
+    } else if arg.has_prefix("--") {
+      @stdio.stderr.text.write(
+        "Usage: moon run scripts/prepare-fonts.mbtx -- [font-directory] [--check|--test]\n",
+      )
+      @env.exit(1)
+    } else {
+      directories.push(arg)
+    }
+  }
+  if directories.length() > 1 || (check && test_mode) {
+    @stdio.stderr.text.write(
+      "Usage: moon run scripts/prepare-fonts.mbtx -- [font-directory] [--check|--test]\n",
+    )
+    @env.exit(1)
+  }
+  let directory = match directories.get(0) {
+    Some(dir) => @path.Path(dir).resolve().to_string()
+    None => find_default_fonts_dir()
+  }
+  if test_mode {
+    run_tests(directory)
+    return
+  }
+  let faces = font_faces()
+  let mut changed = 0
+  for face in faces {
+    let license_path = @path.Path(directory)
+      .join(@path.Path("LICENSES"))
+      .join(@path.Path(face.license))
+      .to_string()
+    let license_bytes = @fs.read_binary(license_path)
+    guard license_bytes.length() > 0 else {
+      fail("Missing license: \{face.license}")
+    }
+    let font_path = @path.Path(directory)
+      .join(@path.Path(face.file))
+      .to_string()
+    let bytes = @fs.read_binary(font_path)
+    if check {
+      validate_font(bytes, face)
+    } else {
+      let prepared = prepare_font(bytes, face)
+      if prepared != bytes {
+        @fs.write_binary(font_path, prepared)
+        changed += 1
+      }
+    }
+  }
+  if check {
+    println("Checked \{faces.length()} browser fonts")
+  } else {
+    println("Prepared \{faces.length()} browser fonts (\{changed} updated)")
+  }
+}

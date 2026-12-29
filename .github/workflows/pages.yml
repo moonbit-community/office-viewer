@@ -33,17 +33,17 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Install pinned official MoonBit toolchain
         env:
-          MOONBIT_VERSION: 1.0.0-rc1%2B3c0520448
+          MOONBIT_VERSION: 1.0.0-rc3%2B59b6157b9
         run: |
           export MOON_HOME="$RUNNER_TEMP/moon"
           echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
           mkdir -p "$MOON_HOME/lib"
           curl --fail --location --retry 3 "https://cli.moonbitlang.com/binaries/$MOONBIT_VERSION/moonbit-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/moonbit.tar.gz"
-          echo "113527a9037fe12e463e6ac1e7698116bf703730243096328e4ac7e2774307c0  $RUNNER_TEMP/moonbit.tar.gz" | sha256sum --check
+          echo "578dae6dfa7abb5d2a3e7c5072457daeacfeb0ae025623a987a576d43cc10e74  $RUNNER_TEMP/moonbit.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/moonbit.tar.gz" -C "$MOON_HOME"
           chmod +x "$MOON_HOME"/bin/* "$MOON_HOME/bin/internal/tcc"
           curl --fail --location --retry 3 "https://cli.moonbitlang.com/cores/core-$MOONBIT_VERSION.tar.gz" -o "$RUNNER_TEMP/core.tar.gz"
-          echo "a3f7d82f1195e28ad9aad7b9b8b4cbca490cbf8146b306a376ea3beba4173751  $RUNNER_TEMP/core.tar.gz" | sha256sum --check
+          echo "29b5deb23d0deee17dfac59f71a68e74df41d5c6fc3a94a8029a50404c88c5e8  $RUNNER_TEMP/core.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/core.tar.gz" -C "$MOON_HOME/lib"
           export PATH="$MOON_HOME/bin:$PATH"
           echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
