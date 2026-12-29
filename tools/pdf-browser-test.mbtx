@@ -688,7 +688,7 @@ async fn Browser::reference_fixtures(
 }
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()
   let base = args.get(1).unwrap_or("http://127.0.0.1:4311")
   let chrome = args
