@@ -308,7 +308,8 @@ fn pdf_reference(fields : Map[String, Json], file : String) -> Json? {
     return None
   }
   guard hash.length() == 64 && version != "" else { return None }
-  for unit in hash.code_units() {
+  for i in 0..<hash.length() {
+    let unit = hash[i]
     guard (unit >= 48 && unit <= 57) || (unit >= 97 && unit <= 102) else {
       return None
     }
