@@ -38,7 +38,7 @@ unsupported formulas remain visibly marked as pending.
 ## Run locally
 
 Use the [official MoonBit toolchain](https://www.moonbitlang.com/download)
-`1.0.0-rc1+3c0520448` and Node.js 24. Dependencies resolve from the Mooncakes
+`1.0.0-rc3+59b6157b9` and Node.js 24. Dependencies resolve from the Mooncakes
 registry, including the PPTX renderer in `moonbitlang/pagelayout`
 from [office.mbt#654](https://github.com/moonbitlang/office.mbt/pull/654).
 No local `moon.work` or renderer source checkout is required. Local builds,
@@ -177,7 +177,7 @@ metrics. They are exported into `public/fonts` from `pagelayout/fontoutlines`
 and loaded with `@font-face`, so a browser fallback cannot change the fixed SVG
 character positions. The bundled Carlito, Liberation, and Noto Sans SC files
 are distributed under the license notices in `public/fonts/LICENSES`.
-`scripts/prepare-fonts.mjs` adds browser naming and checksum metadata while
+`scripts/prepare-fonts.mbtx` adds browser naming and checksum metadata while
 preserving glyphs and metrics. Modified internal names and the changes are
 recorded in `public/fonts/LICENSES/MODIFICATIONS.md`.
 
@@ -195,7 +195,7 @@ upstream font data:
 ```sh
 moon run --target native ./pagelayout/cmd/pagelayout -- \
   export-fonts ../office-viewer/public/fonts
-node ../office-viewer/scripts/prepare-fonts.mjs ../office-viewer/public/fonts
+moon run ../office-viewer/scripts/prepare-fonts.mbtx -- ../office-viewer/public/fonts
 ```
 
 PDF fonts, CMaps, and images are handled by PDF.js. Embedded fonts come from

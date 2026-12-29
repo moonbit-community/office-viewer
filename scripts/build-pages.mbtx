@@ -1,0 +1,149 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+async fn find_repo_root() -> String {
+  let cwd = match @env.current_dir() {
+    Some(dir) => dir
+    None => fail("Failed to determine current working directory")
+  }
+  let mut dir = @path.Path(cwd).resolve()
+  for ;; {
+    let candidate = dir.join(@path.Path("moon.mod")).to_string()
+    if @fs.exists(candidate) {
+      return dir.to_string()
+    }
+    let parent = dir.dirname()
+    if parent == dir {
+      return cwd
+    }
+    dir = parent
+  }
+}
+
+///|
+async fn has_executable(name : String) -> Bool {
+  let path_env = match @env.get_env_var("PATH") {
+    Some(value) => value
+    None => return false
+  }
+  let delim = @path.delimiter.to_string()
+  for entry in path_env.split(delim) {
+    if entry.is_empty() {
+      continue
+    }
+    let candidate = @path.Path(entry.to_owned())
+      .join(@path.Path(name))
+      .to_string()
+    let is_exec_file = try
+      @fs.kind(candidate, follow_symlink=true) == Regular &&
+      @fs.can_execute(candidate)
+    catch {
+      _ => false
+    }
+    if is_exec_file {
+      return true
+    }
+  }
+  false
+}
+
+///|
+async fn resolve_revision(root : String) -> String {
+  match @env.get_env_var("GITHUB_SHA") {
+    Some(sha) if !sha.is_empty() => sha
+    _ => {
+      let result = @process.run(
+        "git",
+        ["-C", root, "rev-parse", "HEAD"],
+        stdout=Collect,
+        stderr=Inherit,
+      )
+      guard result.exit_code == 0 else {
+        fail("git rev-parse HEAD failed with exit code \{result.exit_code}")
+      }
+      result.stdout_text().trim().to_owned()
+    }
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let root = find_repo_root()
+  let raw_dist = match args.get(1) {
+    Some(arg) if !arg.is_empty() => arg
+    _ => @path.Path(root).join(@path.Path("dist")).to_string()
+  }
+  let dist = @path.Path(raw_dist).resolve().to_string()
+
+  // Warren 0.4.5 includes its minifier; no npm-exec fallback is needed.
+  if !has_executable("warren") {
+    @stdio.stderr.text.write(
+      "Install moonbit-community/warren@0.4.5 with moon install.\n",
+    )
+    @env.exit(1)
+  }
+
+  let warren_result = @process.run(
+    "warren",
+    [
+      "-C", root, "build", "--browser-entry", "cmd/browser", "--server-entry", "",
+      "--dist", dist,
+    ],
+    stdout=Inherit,
+    stderr=Inherit,
+  )
+  if warren_result.exit_code != 0 {
+    @env.exit(warren_result.exit_code)
+  }
+
+  // Content-addressed assets prevent a cached HTML/JS/CSS version mismatch.
+  let revision = resolve_revision(root)
+  let index_path = @path.Path(dist).join(@path.Path("index.html")).to_string()
+  let mut html = @fs.read_text(index_path)
+  let assets : Map[String, Json] = Map([])
+  for file in ["index.js", "styles.css"] {
+    let file_path = @path.Path(dist).join(@path.Path(file)).to_string()
+    let bytes = @fs.read_binary(file_path)
+    let sha256 = @hex.encode(@sha256.sum256(bytes)).to_lower()
+    let dot = match file.rev_find(".") {
+      Some(index) => index
+      None => fail("Expected file extension in \{file}")
+    }
+    let stem = file[:dot]
+    let ext = file[dot:]
+    let short_hash = sha256[:16]
+    let name = "\{stem}.\{short_hash}\{ext}"
+    let reference = "\"./\{file}\""
+    let parts = html.split(reference).collect()
+    guard parts.length() == 2 else {
+      fail("Expected exactly one HTML reference to \{file}")
+    }
+    html = "\{parts[0]}\"./\{name}\"\{parts[1]}"
+    let target_path = @path.Path(dist).join(@path.Path(name)).to_string()
+    @fs.rename(file_path, target_path, replace=true)
+    assets[file] = { "file": name, "sha256": sha256, "bytes": bytes.length() }
+  }
+  @fs.write_text(index_path, html)
+  let build_info : Json = {
+    "revision": revision,
+    "assets": Json::object(assets),
+  }
+  let formatted = build_info.stringify(indent=2)
+  @fs.write_text(
+    @path.Path(dist).join(@path.Path("build-info.json")).to_string(),
+    formatted + "\n",
+  )
+  println(formatted)
+}
