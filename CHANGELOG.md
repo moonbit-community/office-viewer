@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6
+
+- Upgrade `moonbitlang/pagelayout` to `0.9.3` so PowerPoint previews preserve
+  Office Math integral signs, limits and nested superscripts in slides such as
+  the [Typst example in #22](https://github.com/moonbit-community/office-viewer/issues/22).
+- Upgrade `moonbitlang/mbtexcel` to `0.4.1`.
+
 ## 0.3.5
 
 - Use two-phase GPU-composited `transform` preview during Word, PowerPoint, and

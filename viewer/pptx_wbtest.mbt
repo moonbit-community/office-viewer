@@ -82,6 +82,34 @@ test "PowerPoint slides retain text, page boundaries and independent clips" {
 }
 
 ///|
+test "PowerPoint previews preserve the Office Math integral operator" {
+  // In the Typst export from #22, reading only m:t drops the operator in m:chr.
+  let equation =
+    #|<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+    #|<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+    #|<p:sp><p:nvSpPr><p:cNvPr id="7" name="Integral"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+    #|<p:spPr><a:xfrm><a:off x="571500" y="2857500"/><a:ext cx="4914000" cy="1286410"/></a:xfrm></p:spPr>
+    #|<p:txBody><a:bodyPr/><a:p><a14:m xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+    #|<m:oMathPara><m:oMath><m:nary>
+    #|<m:naryPr><m:chr m:val="∬"/><m:supHide m:val="1"/></m:naryPr>
+    #|<m:sub><m:sSup><m:e><m:r><m:t>ℝ</m:t></m:r></m:e>
+    #|<m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:sub>
+    #|<m:sup/><m:e><m:r><m:t>f</m:t></m:r></m:e>
+    #|</m:nary></m:oMath></m:oMathPara></a14:m></a:p></p:txBody></p:sp>
+    #|</mc:Choice><mc:Fallback/></mc:AlternateContent>
+  guard render_document(
+      "integral.pptx",
+      "/demo/integral.pptx",
+      pptx_fixture(slide2_extra=equation),
+    )
+    is Ok(document) else {
+    fail("could not preview the PowerPoint equation")
+  }
+  assert_true(document.surface_html.contains("ℝ"))
+  assert_true(document.surface_html.contains("∬"))
+}
+
+///|
 test "PowerPoint slides render around unsupported shapes and list them" {
   let table = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"7\" name=\"Table 7\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"571500\" y=\"2857500\"/><a:ext cx=\"3429000\" cy=\"1206500\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl/></a:graphicData></a:graphic></p:graphicFrame>"
   let capitals = "<p:sp><p:nvSpPr><p:cNvPr id=\"8\" name=\"Text 8\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"4318000\"/><a:ext cx=\"7747000\" cy=\"508000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1800\" cap=\"all\"><a:latin typeface=\"Arial\"/></a:rPr><a:t>Kept in capitals</a:t></a:r></a:p></p:txBody></p:sp>"
