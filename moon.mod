@@ -1,12 +1,12 @@
 name = "moonbit-community/office-viewer"
 
-version = "0.3.6"
+version = "0.3.7"
 
 import {
   "moonbit-community/rabbita@0.17.2",
   "moonbitlang/docx2html@0.8.2",
   "moonbitlang/mbtexcel@0.4.1",
-  "moonbitlang/pagelayout@0.9.3",
+  "moonbitlang/pagelayout@0.9.4",
   "moonbitlang/x@0.5.10",
 }
 

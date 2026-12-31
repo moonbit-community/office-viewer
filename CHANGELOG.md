@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.7
+
+- Upgrade `moonbitlang/pagelayout` to `0.9.4` so PowerPoint previews show text
+  highlights, radial fills and gradient strokes with the original stop opacity
+  in the [Typst slide from #22](https://github.com/moonbit-community/office-viewer/issues/22).
+
 ## 0.3.6
 
 - Upgrade `moonbitlang/pagelayout` to `0.9.3` so PowerPoint previews preserve

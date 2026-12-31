@@ -110,6 +110,35 @@ test "PowerPoint previews preserve the Office Math integral operator" {
 }
 
 ///|
+test "PowerPoint previews keep highlighted text over a fading shape" {
+  let shape =
+    #|<p:sp><p:nvSpPr><p:cNvPr id="7" name="Label"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+    #|<p:spPr><a:xfrm><a:off x="571500" y="2857500"/><a:ext cx="3200400" cy="914400"/></a:xfrm>
+    #|<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+    #|<a:gradFill><a:gsLst>
+    #|<a:gs pos="0"><a:srgbClr val="B08443"/></a:gs>
+    #|<a:gs pos="100000"><a:srgbClr val="49687E"><a:alpha val="25000"/></a:srgbClr></a:gs>
+    #|</a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill>
+    #|</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="1400">
+    #|<a:highlight><a:srgbClr val="E0E7E4"/></a:highlight><a:latin typeface="Arial"/>
+    #|</a:rPr><a:t>Focus</a:t></a:r></a:p></p:txBody></p:sp>
+  guard render_document(
+      "paint.pptx",
+      "/demo/paint.pptx",
+      pptx_fixture(slide2_extra=shape),
+    )
+    is Ok(document) else {
+    fail("could not preview the painted PowerPoint shape")
+  }
+  let html = document.surface_html
+  assert_true(html.contains("Focus"))
+  assert_true(html.contains("fill=\"#e0e7e4\""))
+  assert_true(html.contains("<radialGradient"))
+  assert_true(html.contains("stop-opacity=\"0.25\""))
+  assert_false(document.warning.contains("Preview limitation"))
+}
+
+///|
 test "PowerPoint slides render around unsupported shapes and list them" {
   let table = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"7\" name=\"Table 7\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"571500\" y=\"2857500\"/><a:ext cx=\"3429000\" cy=\"1206500\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl/></a:graphicData></a:graphic></p:graphicFrame>"
   let capitals = "<p:sp><p:nvSpPr><p:cNvPr id=\"8\" name=\"Text 8\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"4318000\"/><a:ext cx=\"7747000\" cy=\"508000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1800\" cap=\"all\"><a:latin typeface=\"Arial\"/></a:rPr><a:t>Kept in capitals</a:t></a:r></a:p></p:txBody></p:sp>"
