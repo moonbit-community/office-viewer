@@ -1,6 +1,7 @@
 # Rendering support
 
-The viewer uses published docx2html 0.7.0, mbtexcel 0.3.0, and pagelayout 0.8.0.
+The viewer uses the published versions of docx2html, mbtexcel and pagelayout
+listed in [moon.mod](../moon.mod).
 The viewer provides browser freeze handling, a full-workbook virtual Excel grid,
 and visible DOCX diagnostics using those published APIs. It does not require
 unreleased upstream HTML attributes: frozen pane settings come from the parsed
@@ -11,6 +12,11 @@ theme/indexed colors, and DOCX body inline pictures. They must be merged and
 released upstream, followed by a viewer dependency update, before a registry
 build contains those engine fixes. A local MoonBit workspace can exercise the
 viewer with the upstream source modules without changing release pins.
+
+PowerPoint previews preserve math layout, text case, strikethrough and
+justified paragraphs. The renderer draws supported tables and charts. When
+a chart or SmartArt diagram needs a fallback, the limitations banner
+identifies the affected slide.
 
 ## Known limits
 

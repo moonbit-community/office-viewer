@@ -22,11 +22,11 @@ and verification workflow.
 
 The viewer supports zoom and search. PPTX previews include slide thumbnails,
 fit to width and selectable text. Embedded fonts are measured and drawn from the
-same bytes; explicit replacement warnings identify unavailable fonts. Drawing
-features the layout engine cannot reproduce exactly are approximated, and ones
-it cannot draw (such as tables, charts and SmartArt) are left out; both are
-listed per slide in the limitations banner. Missing fonts or glyphs and invalid
-packages still fail the preview.
+same bytes. Warnings identify font substitutions. Slides can include equations,
+tables, supported charts and inherited artwork. For unsupported charts and
+SmartArt, the preview can use a cached drawing or a labeled placeholder.
+The limitations banner lists approximations and omissions by slide. Invalid
+packages and unresolved font families can still prevent a preview.
 PowerPoint comments and logical text selectors are not projected.
 PDF previews also provide page navigation,
 fit to width, rotation, and password prompts. Files are read locally in the

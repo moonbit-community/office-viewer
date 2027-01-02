@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.8
+
+- Upgrade `moonbitlang/pagelayout` to `0.9.5` for more accurate equation
+  spacing, strikethrough, justification and font substitution in PowerPoint
+  previews, including the [Typst slide from #22](https://github.com/moonbit-community/office-viewer/issues/22).
+- Render supported PowerPoint tables, charts and inherited slide artwork.
+  Previews report approximations and omitted objects per slide.
+
 ## 0.3.7
 
 - Upgrade `moonbitlang/pagelayout` to `0.9.4` so PowerPoint previews show text
