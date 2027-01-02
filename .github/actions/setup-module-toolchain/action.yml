@@ -1,0 +1,18 @@
+name: Install MoonBit for the viewer module
+description: Use the same nightly selection for module checks and publishing.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        installer="$RUNNER_TEMP/install-moonbit.sh"
+        curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh -o "$installer"
+        bash "$installer" nightly
+        version=$("$HOME/.moon/bin/moonc" -v)
+        # This build reports duplicate definitions for the #declaration_only
+        # stubs in Milky2018/xml 0.6.1. Use the nightly that shipped 0.3.7.
+        if [[ "$version" == "v1.0.0-rc4+d99315093-nightly "* ]]; then
+          echo "::warning::MoonBit $version cannot compile Milky2018/xml 0.6.1. Using nightly 63d1bd4d5."
+          bash "$installer" '1.0.0-rc4+63d1bd4d5-nightly'
+        fi
+        echo "$HOME/.moon/bin" >> "$GITHUB_PATH"

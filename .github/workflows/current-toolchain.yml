@@ -15,10 +15,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Install MoonBit nightly
-        run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- nightly
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-module-toolchain
       - name: Validate module
         run: |
           moon version --all
