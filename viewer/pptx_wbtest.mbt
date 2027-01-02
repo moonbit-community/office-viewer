@@ -139,9 +139,35 @@ test "PowerPoint previews keep highlighted text over a fading shape" {
 }
 
 ///|
+test "PowerPoint previews draw strikethrough in a justified paragraph" {
+  // Like #22, only one run in the paragraph is struck through.
+  let shape =
+    #|<p:sp><p:nvSpPr><p:cNvPr id="7" name="Paragraph"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+    #|<p:spPr><a:xfrm><a:off x="571500" y="2857500"/><a:ext cx="2286000" cy="1270000"/></a:xfrm><a:noFill/></p:spPr>
+    #|<p:txBody><a:bodyPr/><a:p><a:pPr algn="just"/>
+    #|<a:r><a:rPr sz="1520" strike="sngStrike"><a:solidFill><a:srgbClr val="282522"/></a:solidFill>
+    #|<a:latin typeface="Arial"/></a:rPr><a:t>Deleted</a:t></a:r>
+    #|<a:r><a:rPr sz="1520"><a:latin typeface="Arial"/></a:rPr><a:t> and retained text on two lines</a:t></a:r>
+    #|</a:p></p:txBody></p:sp>
+  guard render_document(
+      "strike.pptx",
+      "/demo/strike.pptx",
+      pptx_fixture(slide2_extra=shape),
+    )
+    is Ok(document) else {
+    fail("could not preview the PowerPoint paragraph")
+  }
+  let html = document.surface_html
+  assert_true(html.contains("Deleted"))
+  assert_true(html.contains("retained"))
+  assert_true(html.contains("stroke=\"#282522\""))
+  assert_false(document.warning.contains("Preview limitation"))
+}
+
+///|
 test "PowerPoint slides render around unsupported shapes and list them" {
   let table = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"7\" name=\"Table 7\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"571500\" y=\"2857500\"/><a:ext cx=\"3429000\" cy=\"1206500\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl/></a:graphicData></a:graphic></p:graphicFrame>"
-  let capitals = "<p:sp><p:nvSpPr><p:cNvPr id=\"8\" name=\"Text 8\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"4318000\"/><a:ext cx=\"7747000\" cy=\"508000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1800\" cap=\"all\"><a:latin typeface=\"Arial\"/></a:rPr><a:t>Kept in capitals</a:t></a:r></a:p></p:txBody></p:sp>"
+  let capitals = "<p:sp><p:nvSpPr><p:cNvPr id=\"8\" name=\"Text 8\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"571500\" y=\"4318000\"/><a:ext cx=\"7747000\" cy=\"508000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1800\" cap=\"all\" u=\"dbl\"><a:latin typeface=\"Arial\"/></a:rPr><a:t>Kept in capitals</a:t></a:r></a:p></p:txBody></p:sp>"
   let result = render_document(
     "slides.pptx",
     "/demo/slides.pptx",
@@ -152,9 +178,10 @@ test "PowerPoint slides render around unsupported shapes and list them" {
   }
   assert_eq(document.item_count, 2)
   assert_true(document.surface_html.contains("Second slide"))
-  assert_true(document.surface_html.contains("Kept in capitals"))
+  assert_true(document.surface_html.contains("KEPT IN CAPITALS"))
+  assert_false(document.surface_html.contains("capitalisation transform"))
   let omitted = "slide 2, omitted: unimplemented table in /ppt/slides/slide2.xml, object 7"
-  let approximated = "slide 2, approximated: capitalisation transform in /ppt/slides/slide2.xml"
+  let approximated = "slide 2, approximated: underline style in /ppt/slides/slide2.xml"
   for limitation in [omitted, approximated] {
     assert_true(
       document.surface_html.contains(
